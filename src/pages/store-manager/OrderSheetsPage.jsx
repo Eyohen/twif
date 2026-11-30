@@ -1,12 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ClipboardList, Clock, Package, CheckCircle, Search, ChevronRight, Eye, Edit2, Plus, Trash2 } from 'lucide-react';
-import { formatMoment, dueDateLabel, daysUntilDue, isFinishedStatus } from '../../utils/oms';
+import { formatMoment, dueDateLabel, daysUntilDue, isFinishedStatus, jobTailors } from '../../utils/oms';
 import { api } from '../../lib/api';
 import { Status } from '../../components/oms/Common';
 import OrderSheetDetailsPage from './OrderSheetDetailsPage';
 import Pagination from '../../components/oms/Pagination';
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 50;
+
+// The date an order counts as created: the day the customer first paid, in full
+// or in part, not the day the invoice was raised. Nothing is shown until they
+// have paid. A date typed without a time is read as that calendar day.
+const createdOn = (order) => {
+  const value = order.firstPaymentAt;
+  if (!value) return '—';
+  const at = new Date(String(value).length === 10 ? `${value}T00:00:00` : value);
+  return Number.isNaN(at.valueOf()) ? '—' : at.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+};
 
 // An order sheet only shows up here once it exists — an invoice still
 // waiting for one belongs on the Orders page, not this one.
@@ -94,10 +104,11 @@ export default function StoreManagerOrderSheetsPage({ sentInvoices = [], onNavig
     return { label: items[0]?.item || 'Item not named', count: items.length, pieces };
   };
 
+  // Every tailor on the order, by name, drawn from the same assignments the
+  // Production board reads — across all of its garments, not only the first.
   const tailorLabel = (sheet) => {
-    if (!sheet.tailor || sheet.tailor === 'Unassigned') return 'Unassigned';
-    const extra = (sheet.tailors?.length || 0) - 1;
-    return extra > 0 ? `${sheet.tailor} +${extra} more` : sheet.tailor;
+    const names = jobTailors(sheet);
+    return names.length ? names.join(', ') : 'Unassigned';
   };
 
   return (
@@ -235,14 +246,14 @@ export default function StoreManagerOrderSheetsPage({ sentInvoices = [], onNavig
                       {dueDateLabel(delivery, sheet.status)}
                     </div>
                   </td>
-                  <td style={{ padding: '12px 14px', fontSize: 13, color: sheet.tailor && sheet.tailor !== 'Unassigned' ? '#1a1611' : '#8a7a6a', fontWeight: sheet.tailor && sheet.tailor !== 'Unassigned' ? 700 : 400 }}>
+                  <td style={{ padding: '12px 14px', fontSize: 13, color: jobTailors(sheet).length ? '#1a1611' : '#8a7a6a', fontWeight: jobTailors(sheet).length ? 700 : 400 }}>
                     {tailorLabel(sheet)}
                   </td>
                   <td style={{ padding: '12px 14px' }} onClick={(e) => e.stopPropagation()}>
                     <Status>{isFinishedStatus(sheet.status) ? 'Completed' : sheet.status}</Status>
                   </td>
                   <td style={{ padding: '12px 14px', fontSize: 13, color: '#5a4e42' }}>
-                    {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
+                    {createdOn(order)}
                   </td>
                   <td style={{ padding: '12px 14px' }} onClick={(e) => e.stopPropagation()}>
                     <div style={{ display: 'flex', gap: 6 }}>
@@ -326,7 +337,7 @@ export default function StoreManagerOrderSheetsPage({ sentInvoices = [], onNavig
               </div>
               <div style={{ borderTop: '1px solid #f3ede5', padding: '10px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <span style={{ fontSize: 12, color: '#8a7a6a' }}>
-                  Created {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
+                  Created {createdOn(order)}
                 </span>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button

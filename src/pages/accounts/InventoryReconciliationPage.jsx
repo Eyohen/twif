@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Boxes, PackageCheck, SlidersHorizontal, CircleCheck, AlertTriangle, TrendingDown, Search, Download, FileText } from 'lucide-react';
 import { api } from '../../lib/api';
 import { money, formatMoment } from '../../utils/oms';
@@ -28,7 +29,9 @@ export default function AccountsInventoryReconciliationPage() {
   const [allocations, setAllocations] = useState([]);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState('All Items');
+  // The Overview's Inventory Alerts header lands here with ?stock=low.
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState(() => (searchParams.get('stock') === 'low' ? 'Low Stock' : 'All Items'));
   const [location, setLocation] = useState('All Locations');
   const [type, setType] = useState('All Types');
   const [activeKpiDot, setActiveKpiDot] = useState(0);

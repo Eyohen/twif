@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Box, AlertTriangle, XCircle, Package, LayoutGrid, PlusCircle, List, Boxes, TrendingUp, ChevronRight, Eye, ArrowLeft } from 'lucide-react';
 import { api } from '../../lib/api';
-import { money, formatMoment, isInvoiceApproved } from '../../utils/oms';
+import { money, formatMoment, isInvoiceApproved, fabricEntryLabel } from '../../utils/oms';
 import { stockStatus, itemImage, formatInventoryNumber } from './item';
 import ItemDetailsPage from './ItemDetailsPage';
 import { ordersNeedingFabric } from './AssignFabricPage';
@@ -129,7 +129,7 @@ const selectedFabricsFor = (invoice) => {
     .flatMap((item) => Array.isArray(item.fabrics) ? item.fabrics : []);
   const fallback = Array.isArray(sheet.fabrics) ? sheet.fabrics : [];
   const names = [...new Set((entries.length ? entries : fallback)
-    .map((fabric) => fabric?.clientSupplied ? (fabric.privateSupplied ? 'Private supplied' : 'Client supplied') : fabric?.name)
+    .map((fabric) => (fabric?.clientSupplied ? fabricEntryLabel(fabric) : fabric?.name))
     .filter(Boolean))];
   return names.length ? names : (sheet.fabric ? [sheet.fabric] : []);
 };

@@ -2,7 +2,7 @@ import { orderedMeasurementEntries } from '../../utils/measurements';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Download, CheckCircle, Package, CreditCard, Ruler, FileText, Clock, User, AlertCircle } from 'lucide-react';
 import { api } from '../../lib/api';
-import { money, formatMoment, amountReceived, invoicePayable, invoiceDocumentPayload, downloadInvoicePdf, daysUntilDue, dueDateLabel } from '../../utils/oms';
+import { money, formatMoment, amountReceived, invoicePayable, invoiceDocumentPayload, downloadInvoicePdf, daysUntilDue, dueDateLabel, productionApprovalException } from '../../utils/oms';
 import { Status } from '../../components/oms/Common';
 import JobCommentThread from '../../components/oms/JobCommentThread';
 
@@ -18,6 +18,7 @@ export default function OrderDetailsPage({ order, onBack, currentRole, role = 's
   useEffect(() => { window.scrollTo(0, 0); }, []);
 
   const job = order.orderSheet || order.job || {};
+  const approvalException = productionApprovalException(job);
   const status = order.approval === 'Pending Accounts'
     ? 'Pending Accounts'
     : job.status === 'Ready' ? 'Ready for Collection' : job.status || order.orderStatus || 'Awaiting Production';
@@ -335,6 +336,7 @@ export default function OrderDetailsPage({ order, onBack, currentRole, role = 's
               {[
                 [formatMoment(order.createdAt), order.createdBy ? `Invoice raised by ${order.createdBy}` : 'Invoice raised', '#3a5098'],
                 ...(approved ? [['—', 'Approved by Accounts', '#2a7d4f']] : []),
+                ...(approvalException ? [[approvalException.at ? formatMoment(approvalException.at) : '—', `Approved for production without meeting the payment requirement, by ${approvalException.by}${approvalException.reason ? ` (${approvalException.reason})` : ''}`, '#8a5a00']] : []),
                 ...(job.tailor && job.tailor !== 'Unassigned' ? [['—', `Assigned to ${job.tailor}`, '#7a6030']] : []),
                 ...(ready ? [['—', 'Marked ready for collection', '#2a7d4f']] : []),
               ].map(([when, text, color]) => (

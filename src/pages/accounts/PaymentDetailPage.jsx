@@ -218,7 +218,7 @@ export default function PaymentDetailPage({ invoice: initialInvoice, onBack, onR
               <dt>Store</dt><dd>{invoice.store || '—'}</dd>
               <dt>Raised By</dt><dd>{invoice.createdBy || '—'}</dd>
               <dt>Invoice Date</dt><dd>{formatMoment(invoice.invoiceDate || invoice.createdAt)}</dd>
-              <dt>Due Date</dt><dd>{invoice.dueDate ? new Date(invoice.dueDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</dd>
+              <dt>Delivery Date</dt><dd>{formatMoment(invoice.deliveryDate)}</dd>
               <dt>Order Status</dt><dd>{invoice.orderStatus || '—'}</dd>
             </dl>
           </div>

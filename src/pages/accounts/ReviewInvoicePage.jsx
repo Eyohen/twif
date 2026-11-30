@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, CheckCircle, Flag, XCircle, User, FileText, CreditCard, Clock, AlertCircle } from 'lucide-react';
-import { money, reviewPayment, invoiceApprovalStatus, invoiceReviewLabel, paymentReviewLabel, amountReceived, invoicePayable, isFullyPaid, isAwaitingPayment, formatMoment, paidPercent, DEFAULT_RELEASE_PERCENT } from '../../utils/oms';
+import { money, reviewPayment, invoiceApprovalStatus, invoiceReviewLabel, paymentReviewLabel, amountReceived, invoicePayable, isFullyPaid, isAwaitingPayment, formatMoment, paidPercent, DEFAULT_RELEASE_PERCENT, productionApprovalException } from '../../utils/oms';
 import { Status } from '../../components/oms/Common';
 import InvoiceActionConfirmModal from '../../components/oms/InvoiceActionConfirmModal';
 import RecordPaymentForm from '../../components/oms/RecordPaymentForm';
@@ -72,12 +72,26 @@ export default function ReviewInvoicePage({ invoice, roleId, releasePercent = DE
   // the invoice's own notes answer different questions, and folding them
   // together with `||` used to mean only one of them was ever shown.
   const invoiceNotes = Array.isArray(invoice.notes) ? invoice.notes.filter(Boolean) : (invoice.notes ? [invoice.notes] : []);
-  const items = (invoice.items?.length ? invoice.items : []).map((line) => ({
-    name: line.description || line.name || 'Item',
-    quantity: Number(line.quantity || 1),
-    price: Number(line.amount ?? (Number(line.rate || 0) * Number(line.quantity || 1))),
-    note: line.note || '',
-  }));
+  // A line's `amount` is its total after any discount on it; `rate` is the unit
+  // price. The unit price is shown as the unit price and the total as the line's
+  // own amount, so quantity is applied once and a discount once. (The amount used
+  // to be shown as the unit price and then multiplied by the quantity again.)
+  const items = (invoice.items?.length ? invoice.items : []).map((line) => {
+    const quantity = Number(line.quantity || 1);
+    const hasAmount = line.amount !== undefined && line.amount !== null && line.amount !== '';
+    const hasRate = line.rate !== undefined && line.rate !== null && line.rate !== '';
+    const total = hasAmount ? Number(line.amount) : Number(line.rate || 0) * quantity;
+    const unitPrice = hasRate ? Number(line.rate) : (quantity ? total / quantity : total);
+    return {
+      name: line.description || line.name || 'Item',
+      quantity,
+      unitPrice,
+      total,
+      // Only when the line's own total is less than unit price times quantity.
+      discount: Math.max(0, Number((unitPrice * quantity - total).toFixed(2))),
+      note: line.note || '',
+    };
+  });
 
   return (
     <div className="os-page" style={{ maxWidth: 1200 }}>
@@ -217,8 +231,11 @@ export default function ReviewInvoicePage({ invoice, roleId, releasePercent = DE
                           {line.note ? <div style={{ marginTop: 3, fontSize: 12, fontWeight: 400, color: '#8a7a6a' }}>{line.note}</div> : null}
                         </td>
                         <td style={{ padding: '8px 0', borderBottom: '1px solid #f3ede5', color: '#5a4e42' }}>{line.quantity}</td>
-                        <td style={{ padding: '8px 0', borderBottom: '1px solid #f3ede5', color: '#5a4e42' }}>{money.format(line.price)}</td>
-                        <td style={{ padding: '8px 0', borderBottom: '1px solid #f3ede5', fontWeight: 600, color: '#1a1611' }}>{money.format(line.price * line.quantity)}</td>
+                        <td style={{ padding: '8px 0', borderBottom: '1px solid #f3ede5', color: '#5a4e42' }}>{money.format(line.unitPrice)}</td>
+                        <td style={{ padding: '8px 0', borderBottom: '1px solid #f3ede5', fontWeight: 600, color: '#1a1611' }}>
+                          {money.format(line.total)}
+                          {line.discount >= 0.5 ? <div style={{ fontSize: 11, fontWeight: 400, color: '#2a7d4f' }}>after − {money.format(line.discount)} discount</div> : null}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -460,15 +477,23 @@ export default function ReviewInvoicePage({ invoice, roleId, releasePercent = DE
               </div>
             </div>
             <div className="os-card-body" style={{ gap: 0, padding: '14px' }}>
-              {[
+              {(() => { const activityEntries = [
                 [submittedOn, 'Invoice submitted', invoice.createdBy ? `by ${invoice.createdBy} (Store Manager)` : `${invoice.store || 'Store'} store`, '#2a7d4f'],
+                // An Owner or Admin may send an order to production without the
+                // payment asked for; the record says who did, when, and why.
+                ...(productionApprovalException(invoice.orderSheet) ? [[
+                  productionApprovalException(invoice.orderSheet).at ? formatMoment(productionApprovalException(invoice.orderSheet).at) : '—',
+                  'Approved for production without meeting the payment requirement',
+                  `by ${productionApprovalException(invoice.orderSheet).by}${productionApprovalException(invoice.orderSheet).reason ? ` — ${productionApprovalException(invoice.orderSheet).reason}` : ''}`,
+                  '#8a5a00',
+                ]] : []),
                 // The last two steps describe where the invoice actually stands
                 // rather than always reading as though nobody had looked at it.
                 ['—', status === 'Awaiting Review' ? 'Under review' : `Marked ${status}`, status === 'Awaiting Review' ? 'Pending your action' : 'Decision recorded', status === 'Awaiting Review' ? '#c97b08' : '#2a7d4f'],
                 ['—', status === 'Approved' ? 'Released to production' : 'Awaiting approval', status === 'Approved' ? 'Order sheet can be raised' : 'Will be sent to production', '#8a7a6a'],
-              ].map(([date, title, note, color], index) => (
-                <div key={title} style={{ display: 'flex', gap: 10, paddingBottom: index < 2 ? 14 : 0, position: 'relative' }}>
-                  {index < 2 && (
+              ]; return activityEntries.map(([date, title, note, color], index) => (
+                <div key={title} style={{ display: 'flex', gap: 10, paddingBottom: index < activityEntries.length - 1 ? 14 : 0, position: 'relative' }}>
+                  {index < activityEntries.length - 1 && (
                     <div style={{ position: 'absolute', left: 5, top: 16, width: 1, height: 'calc(100% - 8px)', background: '#f3ede5' }} />
                   )}
                   <div style={{ width: 12, height: 12, borderRadius: '50%', background: color, marginTop: 3, flexShrink: 0, position: 'relative', zIndex: 1 }} />
@@ -478,7 +503,7 @@ export default function ReviewInvoicePage({ invoice, roleId, releasePercent = DE
                     <div style={{ fontSize: 11, color: '#5a4e42', marginTop: 1 }}>{note}</div>
                   </div>
                 </div>
-              ))}
+              )); })()}
             </div>
           </div>
         </aside>

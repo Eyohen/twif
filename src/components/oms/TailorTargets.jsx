@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Flag } from 'lucide-react';
 import { api } from '../../lib/api';
 
 // Weekly production targets, shown wherever someone needs them: the Production
-// overview, Tailor Performance, and a tailor's own log. A week is Monday to
+// overview, the Tailor Target tab, and a tailor's own log. A week is Monday to
 // Sunday. Completed jobs are counted as they are — 8 against a target of 5 reads
 // 8/5 — and every week stands on its own.
 
@@ -107,7 +107,7 @@ export function TailorTargetBoard({ showFlags = true }) {
 
 // One tailor's weeks, newest first: the target that applied, what was completed,
 // and how it came out. Management passes a staffId; a tailor reads their own.
-export function TargetHistory({ staffId, weeks = 12, title = 'Weekly record' }) {
+export function TargetHistory({ staffId, weeks = 12, title = 'Weekly record', onOpenWeek }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
 
@@ -131,7 +131,7 @@ export function TargetHistory({ staffId, weeks = 12, title = 'Weekly record' }) 
       {!failed && data && !rows.length ? <p className="target-history-note">No weeks to show yet.</p> : null}
       {rows.length ? (
         <table className="tailor-log-table">
-          <thead><tr><th>Week</th><th>Target</th><th>Completed</th><th>Result</th></tr></thead>
+          <thead><tr><th>Week</th><th>Target</th><th>Completed</th><th>Result</th>{onOpenWeek ? <th><span className="visually-hidden">Details</span></th> : null}</tr></thead>
           <tbody>
             {rows.map((row, index) => (
               <tr key={row.weekStart}>
@@ -139,6 +139,9 @@ export function TargetHistory({ staffId, weeks = 12, title = 'Weekly record' }) 
                 <td>{row.target ?? '—'}</td>
                 <td>{row.completed}{row.target ? `/${row.target}` : ''}</td>
                 <td><TargetStatus status={row.status} />{!row.closed ? <small className="target-history-note"> so far</small> : null}</td>
+                {onOpenWeek ? (
+                  <td><button type="button" className="week-log-open" onClick={() => onOpenWeek(row.weekStart)} aria-label={`View details for ${weekRangeLabel(row.weekStart)}`}>View Details</button></td>
+                ) : null}
               </tr>
             ))}
           </tbody>

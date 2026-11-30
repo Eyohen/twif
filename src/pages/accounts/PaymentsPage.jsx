@@ -190,14 +190,16 @@ export default function AccountsPaymentsPage({ sentInvoices = [], onInvoiceUpdat
       </div>
 
       {/* Main Layout */}
-      <div className="os-layout">
+      {/* The board layout: the table takes the full width and the summary sits
+          beneath it, instead of squeezing ten columns beside a side panel. */}
+      <div className="os-layout os-layout-board">
         {/* Main content */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Filter & Search Bar */}
           <div className="os-card">
             <div className="os-card-body" style={{ gap: 12 }}>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                <label className="os-field" style={{ flex: '1 1 220px', flexDirection: 'row', alignItems: 'center', gap: 8, padding: '9px 12px', border: '1px solid #ddd5c8', borderRadius: 8, background: '#fff' }}>
+              <div className="payments-filter-row" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                <label className="os-field" style={{ flex: '1 1 300px', flexDirection: 'row', alignItems: 'center', gap: 8, padding: '9px 12px', border: '1px solid #ddd5c8', borderRadius: 8, background: '#fff' }}>
                   <Search size={14} style={{ color: '#b0a090', flexShrink: 0 }} />
                   <input
                     value={search}

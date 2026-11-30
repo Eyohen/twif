@@ -15,11 +15,25 @@ const READY_STATES = ['Ready', 'Ready for Collection'];
 // invoices nobody has paid anything on yet) comes last.
 const FILTER_TABS = ['Orders', 'Pending Accounts', 'In Production', 'Ready for Collection', 'Unpaid', 'Partial Paid', 'Paid', 'All'];
 const PERIODS = [...DEFAULT_PERIODS.slice(0, 4), ALL_TIME, DEFAULT_PERIODS[4]];
-const isPaidOrPart = (order) => ['Fully Paid', 'Paid', 'Partial Paid'].includes(order.paymentStatus);
+// An order is paid in full or in part, or has been approved for production by
+// the Owner or an Admin without the payment the shop asks for. Those are real
+// orders however little has been paid, so they are listed with the rest.
+const approvedWithoutPayment = (order) => Boolean(order.job?.productionOverride);
+const isPaidOrPart = (order) => ['Fully Paid', 'Paid', 'Partial Paid'].includes(order.paymentStatus) || approvedWithoutPayment(order);
 // When production marked the order ready. Orders finished before that moment
 // was recorded fall back to the last time the sheet changed.
 const readyOn = (order) => (READY_STATES.includes(order.job?.status) ? (order.job.readyAt || order.job.updatedAt || null) : null);
 const shortDate = (value) => (value ? new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
+
+// The date an order counts as created: the day the customer first paid, in full
+// or in part — not the day the invoice was raised. Nothing is shown until they
+// have paid. A date typed without a time is read as that calendar day.
+const createdOn = (order) => {
+  const value = order.firstPaymentAt;
+  if (!value) return '—';
+  const day = String(value).length === 10 ? `${value}T00:00:00` : value;
+  return shortDate(day);
+};
 
 export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, currentRole, role = 'store_manager', onInvoiceChanged, onInvoiceDeleted, onOrderSheetRemoved }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -122,7 +136,7 @@ export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, 
   // has not become an order yet however it is paid.
   const awaitingSheet = orders.filter((order) => !order.job?.status);
 
-  const PAGE_SIZE = 10;
+  const PAGE_SIZE = 50;
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const visible = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -363,7 +377,7 @@ export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, 
                     {shortDate(readyOn(order))}
                   </td>
                   <td style={{ padding: '12px 14px', fontSize: 13, color: '#5a4e42' }}>
-                    {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
+                    {createdOn(order)}
                   </td>
                   {/* View opened a menu of five items, four of which did
                       nothing — including Email Customer and Email Accounts —
@@ -455,7 +469,7 @@ export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, 
               </div>
               <div style={{ borderTop: '1px solid #f3ede5', padding: '10px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: 12, color: '#8a7a6a' }}>
-                  Created {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
+                  Created {createdOn(order)}
                 </span>
                 <button
                   type="button"

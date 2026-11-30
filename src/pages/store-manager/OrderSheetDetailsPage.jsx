@@ -1,9 +1,10 @@
 import { orderedMeasurementEntries } from '../../utils/measurements';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle, Package, CreditCard, Ruler, Clock, User, Scissors, Layers, Image as ImageIcon, ClipboardList } from 'lucide-react';
-import { money, formatMoment, amountReceived, invoicePayable, invoiceApprovalStatus, daysUntilDue, dueDateLabel, isFinishedStatus, toNumber, useDepartments } from '../../utils/oms';
+import { money, formatMoment, amountReceived, invoicePayable, invoiceApprovalStatus, daysUntilDue, dueDateLabel, isFinishedStatus, toNumber, useDepartments, jobTailors, fabricEntryLabel, fabricRequirementOf, productionApprovalException } from '../../utils/oms';
 import { Status } from '../../components/oms/Common';
 import JobCommentThread from '../../components/oms/JobCommentThread';
+import ImageLightbox from '../../components/oms/ImageLightbox';
 import { departmentConfig } from '../../config/departmentFields';
 
 const label = { fontSize: 11, fontWeight: 700, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.06em' };
@@ -20,8 +21,10 @@ const outlineButton = {
 export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive, onDelete, backLabel = 'Back to Order Sheets', currentRole, role = 'store_manager' }) {
   const departmentDirectory = useDepartments();
   useEffect(() => { window.scrollTo(0, 0); }, []);
+  const [viewingImage, setViewingImage] = useState(null);
 
   const sheet = order.orderSheet || order.job || {};
+  const approvalException = productionApprovalException(sheet);
   // Computed here rather than trusted from the caller — a raw invoice off
   // `sentInvoices` carries `accountApprovalStatus`, not a ready-made
   // `approval` field, so relying on the caller to have derived one already
@@ -61,10 +64,12 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
   const approved = approval === 'Approved';
   const inProduction = ['Assigned', 'In Progress'].includes(sheet.status);
   const ready = ['Ready', 'Ready for Collection', 'Completed'].includes(sheet.status);
+  // Every tailor assigned to any garment on the order, as Production lists them.
+  const assignedTailors = jobTailors(sheet);
   const steps = [
     ['Order Sheet Raised', order.createdBy ? `Raised by ${order.createdBy}` : `${order.store || 'Store'} store`, formatMoment(sheet.createdAt || order.createdAt), 'done'],
     ['Accounts Review', approved ? 'Approved by Accounts' : 'Waiting for Accounts', approved ? '—' : '', approved ? 'done' : 'current'],
-    ['Assigned to Production', inProduction || ready ? `With ${sheet.tailor || 'a tailor'}` : 'Not assigned yet', '', inProduction || ready ? 'done' : approved ? 'current' : 'pending'],
+    ['Assigned to Production', inProduction || ready ? `With ${assignedTailors.join(', ') || 'a tailor'}` : 'Not assigned yet', '', inProduction || ready ? 'done' : approved ? 'current' : 'pending'],
     ['Ready for Collection', ready ? 'Ready for the customer' : 'Awaiting production', '', ready ? 'done' : 'pending'],
   ];
 
@@ -74,13 +79,13 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
     { key: 'Invoice No.', value: order.invoiceNumber },
     { key: 'Delivery Date', value: deliveryDate ? formatMoment(deliveryDate) : 'Not set', sub: dueDateLabel(deliveryDate, sheet.status), subColor: days !== null && days < 0 ? '#8a3520' : '#8a7a6a' },
     { key: 'Production', status },
-    { key: 'Tailor', value: sheet.tailor && sheet.tailor !== 'Unassigned' ? sheet.tailor : 'Unassigned' },
+    { key: assignedTailors.length > 1 ? 'Tailors' : 'Tailor', value: assignedTailors.length ? assignedTailors.join(', ') : 'Unassigned' },
     { key: 'Garments', value: garments.length },
     { key: 'Total Pieces', value: garments.reduce((sum, item) => sum + (toNumber(item.pieces) || 1), 0) },
   ];
 
   const fabricLine = (fabric) => (fabric.clientSupplied
-    ? (fabric.privateSupplied ? 'Private supplied — not from inventory' : `${fabric.name || 'Customer supplied'} — customer's own`)
+    ? (fabric.privateSupplied ? 'Private supplied — not from inventory' : `${fabricEntryLabel(fabric)} — customer's own, kept for the record`)
     : `${fabric.name || 'Fabric'}${fabric.quantity ? ` · ${fabric.quantity} ${fabric.unit || ''}`.trim() : ''}`);
 
   return (
@@ -212,9 +217,14 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
                           </li>
                         ))}
                       </ul>
-                    ) : (
+                    ) : !fabricRequirementOf(garment) ? (
                       <p style={{ margin: '6px 0 0', fontSize: 13, color: '#8a7a6a' }}>Not allocated yet — Production or Inventory will choose.</p>
-                    )}
+                    ) : null}
+                    {fabricRequirementOf(garment) ? (
+                      <div className="fabric-details-card">
+                        <strong>Inventory Manager to provide:</strong> <span style={{ whiteSpace: 'pre-wrap' }}>{fabricRequirementOf(garment)}</span>
+                      </div>
+                    ) : null}
                   </div>
 
                   {/* Departments and their construction/style fields */}
@@ -271,13 +281,21 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
                       </div>
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         {images.map((image, imageIndex) => (
-                          <a key={imageIndex} href={image.dataUrl} target="_blank" rel="noreferrer" title={image.label || image.name}>
+                          <button
+                            key={imageIndex}
+                            type="button"
+                            className="order-sheet-image"
+                            onClick={() => setViewingImage(image)}
+                            title={image.label || image.name || 'View full size'}
+                            aria-label={`View ${image.label || image.name || `style reference ${imageIndex + 1}`} full size`}
+                            style={{ padding: 0, border: 'none', background: 'none', cursor: 'zoom-in' }}
+                          >
                             <img
                               src={image.dataUrl}
                               alt={image.label || `Style reference ${imageIndex + 1}`}
-                              style={{ width: 84, height: 84, objectFit: 'cover', borderRadius: 8, border: '1px solid #eee5da' }}
+                              style={{ width: 84, height: 84, objectFit: 'cover', borderRadius: 8, border: '1px solid #eee5da', display: 'block' }}
                             />
-                          </a>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -355,7 +373,8 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
               {[
                 [formatMoment(sheet.createdAt || order.createdAt), order.createdBy ? `Order sheet raised by ${order.createdBy}` : 'Order sheet raised', '#3a5098'],
                 ...(approved ? [['—', 'Approved by Accounts', '#2a7d4f']] : []),
-                ...(sheet.tailor && sheet.tailor !== 'Unassigned' ? [['—', `Assigned to ${sheet.tailor}`, '#7a6030']] : []),
+                ...(approvalException ? [[approvalException.at ? formatMoment(approvalException.at) : '—', `Approved for production without meeting the payment requirement, by ${approvalException.by}${approvalException.reason ? ` (${approvalException.reason})` : ''}`, '#8a5a00']] : []),
+                ...(assignedTailors.length ? [['—', `Assigned to ${assignedTailors.join(', ')}`, '#7a6030']] : []),
                 ...(ready ? [['—', 'Marked ready for collection', '#2a7d4f']] : []),
               ].map(([when, text, color]) => (
                 <div key={text} style={{ display: 'flex', gap: 10, paddingBottom: 14 }}>
@@ -420,6 +439,8 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
           <ArrowLeft size={14} strokeWidth={2} /> {backLabel}
         </button>
       </div>
+
+      {viewingImage ? <ImageLightbox src={viewingImage.dataUrl} label={viewingImage.label || viewingImage.name || 'Style reference'} onClose={() => setViewingImage(null)} /> : null}
     </div>
   );
 }

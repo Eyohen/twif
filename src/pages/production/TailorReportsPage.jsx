@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Scissors, Award, Clock, CheckCircle, ArrowLeft, ChevronRight, Users } from 'lucide-react';
+import { Scissors, Award, Clock, CheckCircle, ArrowLeft, ChevronRight, Users, Search } from 'lucide-react';
 import { api } from '../../lib/api';
 import {
   LOG_PERIODS, periodWindow, previousWindow, withinWindow,
-  worksOnJob, scoresForTailor, changeAgainst, changeLabel, todayIso,
+  worksOnJob, scoresForTailor, changeAgainst, changeLabel, todayIso, tailorFinishedAt, tailorDueDateOf,
 } from '../../utils/oms';
 import { downloadCsv, csvStamp } from '../../utils/csv';
-import { TailorTargetBoard, TargetHistory } from '../../components/oms/TailorTargets';
+import { TargetHistory } from '../../components/oms/TailorTargets';
 
 // Production could see what was on the board today but nothing about how a
 // tailor had been doing. This reads a period — week, month, quarter, year or a
@@ -23,12 +23,17 @@ const departmentLabel = (person) => departmentsOf(person).join(', ') || 'No depa
 
 // How a tailor did over one window: what they finished, how it was marked, and
 // whether it landed by the date Production gave them.
-const measure = (jobs, tailorName) => {
+// A tailor's work is finished when their own department is marked ready, not
+// when the order as a whole is confirmed, and it is timed from then.
+const measure = (jobs, tailorName, tailorDepartments = []) => {
   const mine = jobs.filter((job) => worksOnJob(job, tailorName));
-  const finished = mine.filter((job) => READY.includes(job.status));
+  const finishedAt = (job) => tailorFinishedAt(job, tailorName, tailorDepartments);
+  const finished = mine.filter((job) => READY.includes(job.status) || finishedAt(job));
   const scores = finished.flatMap((job) => scoresForTailor(job, tailorName));
-  const dated = finished.filter((job) => job.tailorDueDate);
-  const onTime = dated.filter((job) => new Date(job.updatedAt) <= new Date(`${job.tailorDueDate}T23:59:59`));
+  // Against the date Production gave this tailor for their own department.
+  const dueFor = (job) => tailorDueDateOf(job, tailorName, tailorDepartments);
+  const dated = finished.filter((job) => dueFor(job));
+  const onTime = dated.filter((job) => (finishedAt(job) || new Date(job.updatedAt)) <= new Date(`${dueFor(job)}T23:59:59`));
   return {
     finished: finished.length,
     inHand: mine.length - finished.length,
@@ -53,6 +58,8 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
   const [from, setFrom] = useState('');
   const [to, setTo] = useState(todayIso());
   const [openTailor, setOpenTailor] = useState(null);
+  // The list is narrowed to the tailors whose name matches what is typed, as it is typed.
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     api.get('/oms/staff')
@@ -73,8 +80,8 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
 
   const rows = tailors.map((person) => ({
     person,
-    now: measure(jobsInWindow, person.displayName),
-    before: measure(jobsBefore, person.displayName),
+    now: measure(jobsInWindow, person.displayName, departmentsOf(person)),
+    before: measure(jobsBefore, person.displayName, departmentsOf(person)),
   })).sort((a, b) => b.now.finished - a.now.finished);
 
   const byDepartment = rows.reduce((groups, row) => {
@@ -84,6 +91,9 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
     });
     return groups;
   }, {});
+
+  const wanted = search.trim().toLowerCase();
+  const shownRows = wanted ? rows.filter(({ person }) => String(person.displayName || '').toLowerCase().includes(wanted)) : rows;
 
   const periodLabel = LOG_PERIODS.find(([key]) => key === period)?.[1] || 'Period';
 
@@ -171,7 +181,7 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
                       <td>{job.customer}</td>
                       <td>{job.item || '—'}</td>
                       <td>{job.status}</td>
-                      <td>{job.tailorDueDate ? new Date(`${job.tailorDueDate}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : 'Not set'}</td>
+                      <td>{tailorDueDateOf(job, openTailor.displayName, departmentsOf(openTailor)) ? new Date(`${tailorDueDateOf(job, openTailor.displayName, departmentsOf(openTailor))}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : 'Not set'}</td>
                       <td>{scores.length ? `${scores.join(', ')} / 10` : '—'}</td>
                     </tr>
                   );
@@ -211,17 +221,6 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
         >Export</button>
       </div>
 
-      {/* Each tailor's weekly target and how this week (or any earlier one) came out. */}
-      {mode === 'performance' ? (
-        <div className="os-card">
-          <div className="os-card-head">
-            <Award size={16} strokeWidth={1.5} style={{ color: '#c97b08' }} />
-            <div><strong>Tailor Target</strong><p>Jobs completed against each tailor&apos;s weekly target. Step back to review earlier weeks.</p></div>
-          </div>
-          <div className="os-card-body"><TailorTargetBoard /></div>
-        </div>
-      ) : null}
-
       <PeriodBar {...{ period, setPeriod, from, setFrom, to, setTo }} />
 
       {!tailors.length ? (
@@ -259,7 +258,21 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
         })
       ) : (
         <div className="os-card">
-          <TailorTable rows={rows} onOpen={setOpenTailor} />
+          <div className="tailor-search">
+            <Search size={14} strokeWidth={1.8} />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search tailors by name…"
+              aria-label="Search tailors by name"
+            />
+          </div>
+          {shownRows.length ? (
+            <TailorTable rows={shownRows} onOpen={setOpenTailor} />
+          ) : (
+            <p className="tailor-search-empty">No tailor matches &ldquo;{search.trim()}&rdquo;.</p>
+          )}
         </div>
       )}
     </div>

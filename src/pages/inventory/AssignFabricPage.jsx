@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, Package, ChevronRight, Check } from 'lucide-react';
 import { api } from '../../lib/api';
-import { formatMoment, isInvoiceApproved, useStores, useDepartments } from '../../utils/oms';
+import { formatMoment, isInvoiceApproved, useStores, useDepartments, fabricEntryLabel, fabricRequirementOf } from '../../utils/oms';
 import { formatInventoryNumber } from './item';
 
 const th = { textTransform: 'uppercase', fontSize: 10, color: '#8a7a6a', letterSpacing: '0.08em', padding: '9px 14px', background: '#faf7f3', fontWeight: 700, textAlign: 'left', borderBottom: '1px solid #eee5da' };
@@ -290,6 +290,12 @@ function OrderFabric({ invoice, inventory, onChanged }) {
                   <div style={{ fontSize: 13, color: '#1a1611', whiteSpace: 'pre-wrap' }}>{designNotesOf(item, index, sheet)}</div>
                 </div>
               ) : null}
+              {fabricRequirementOf(item) ? (
+                <div className="fabric-details-card">
+                  <small style={{ display: 'block', color: '#8a7a6a', textTransform: 'uppercase', fontSize: 10, letterSpacing: '0.08em', fontWeight: 700, marginBottom: 3 }}>Fabric details from the Store Manager — please provide</small>
+                  <div style={{ fontSize: 13, color: '#1a1611', whiteSpace: 'pre-wrap' }}>{fabricRequirementOf(item)}</div>
+                </div>
+              ) : null}
               {released ? (
                 <p style={{ margin: 0, fontSize: 13, color: '#5a4e42' }}>
                   {(item.fabricAllocations || []).map((line) => `${line.quantity} ${line.unit} of ${line.name}${line.store ? ` from ${placeName(line.store)}` : ''}`).join(', ') || 'Fabric has been released for this garment.'}
@@ -303,7 +309,7 @@ function OrderFabric({ invoice, inventory, onChanged }) {
                     const have = fabric ? (places.length || Object.keys(fabric.stockByStore || {}).length ? availableAt(fabric, source) : Number(fabric.quantity || 0)) : null;
                     return (
                       <div key={`${line.fabricId || 'client'}-${position}`} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <strong style={{ minWidth: 160, fontSize: 13 }}>{line.clientSupplied ? (line.privateSupplied ? 'Private supplied' : 'Client supplied') : `${fabric?.sku ? `${fabric.sku} · ` : ''}${line.name}`}</strong>
+                        <strong style={{ minWidth: 160, fontSize: 13 }}>{line.clientSupplied ? fabricEntryLabel(line) : `${fabric?.sku ? `${fabric.sku} · ` : ''}${line.name}`}</strong>
                         {line.clientSupplied ? <span style={{ fontSize: 12, color: '#8a7a6a' }}>Nothing is taken from stock.</span> : (
                           <>
                             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

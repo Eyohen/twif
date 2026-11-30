@@ -159,6 +159,22 @@ export const daysUntilDue = (value) => {
 // nobody has paid anything on is only a quote until then.
 export const isOrder = (invoice) => ['Fully Paid', 'Paid', 'Partial Paid'].includes(invoice?.paymentStatus);
 
+// How many of an order's departments their tailors have marked ready. Each
+// department stands on its own: this is what the Production Manager reviews
+// before confirming the order as a whole.
+export const departmentReadiness = (job) => {
+  const holders = Array.isArray(job?.items) && job.items.length ? job.items : [job || {}];
+  let total = 0;
+  let ready = 0;
+  holders.forEach((holder) => {
+    (Array.isArray(holder.departments) ? holder.departments : []).forEach((department) => {
+      total += 1;
+      if (holder.departmentReady?.[department]) ready += 1;
+    });
+  });
+  return { total, ready };
+};
+
 // Work that is done has nothing left to count down to.
 export const isFinishedStatus = (status) => ['Ready', 'Ready for Collection', 'Completed'].includes(status);
 
@@ -219,7 +235,8 @@ export const invoiceDocumentPayload = (invoice) => ({
   store: invoice.storeKey || String(invoice.store || 'lekki').toLowerCase(),
   invoiceNumber: invoice.invoiceNumber,
   invoiceDate: invoice.invoiceDate || invoice.createdAt,
-  dueDate: invoice.dueDate || invoice.deliveryDate || invoice.invoiceDate,
+  // The order sheet's delivery date, when there is one; blank until then.
+  deliveryDate: invoice.deliveryDate || '',
   customer: { name: invoice.customer, phone: invoice.phone || '', email: invoice.email || '' },
   items: invoice.items?.length ? invoice.items : [{ description: invoice.item || 'Custom order', quantity: invoice.pieces || 1, rate: toNumber(invoice.total), amount: toNumber(invoice.total) }],
   subtotal: invoice.subtotal || toNumber(invoice.total),
@@ -450,6 +467,81 @@ export const jobTailors = (job) => {
 export const worksOnJob = (job, tailorName) => (
   Boolean(tailorName) && jobTailors(job).includes(tailorName)
 );
+
+// When this tailor's own work on an order was marked ready — the latest of the
+// departments they hold on it — or null while any of them is still outstanding.
+// It is the tailor's finish time whatever the other departments, or the
+// Production Manager, have yet to do, so each tailor's turnaround is their own.
+export const tailorFinishedAt = (job, tailorName, tailorDepartments = []) => {
+  if (!job || !tailorName) return null;
+  const holders = Array.isArray(job.items) && job.items.length
+    ? job.items.filter((item) => Array.isArray(item.tailors) && item.tailors.includes(tailorName))
+    : [job];
+  const times = [];
+  for (const holder of holders) {
+    const owned = (Array.isArray(holder.departments) ? holder.departments : []).filter((department) => tailorDepartments.includes(department));
+    if (!owned.length) continue;
+    for (const department of owned) {
+      if (!holder.departmentReady?.[department]) return null;
+      const at = new Date(holder.departmentReadyAt?.[department] || '').getTime();
+      if (Number.isFinite(at)) times.push(at);
+    }
+  }
+  return times.length ? new Date(Math.max(...times)) : null;
+};
+
+// The date a tailor is expected to finish a garment's work. Production can give
+// each department its own date (one tailor per department, each with a deadline
+// of their own); a department without one works to the garment's date. With
+// several departments named, the earliest applies. This is Production's date
+// for the tailor, separate from the customer's delivery date.
+export const tailorDueDateFor = (item, departments = []) => {
+  const perDepartment = item?.tailorDueDates && typeof item.tailorDueDates === 'object' ? item.tailorDueDates : {};
+  const named = Array.isArray(departments) ? departments : [];
+  const dates = named.length
+    ? named.map((department) => perDepartment[department] || item?.tailorDueDate || '')
+    : [item?.tailorDueDate || ''];
+  return dates.filter(Boolean).sort()[0] || '';
+};
+
+// The date this tailor works to on a job: the earliest of the dates for the
+// departments they are on, across the garments they are named on.
+export const tailorDueDateOf = (job, tailorName, tailorDepartments = []) => {
+  const items = Array.isArray(job?.items) && job.items.length ? job.items : [job || {}];
+  const mine = items.filter((item) => !Array.isArray(item.tailors) || item.tailors.includes(tailorName));
+  const dates = (mine.length ? mine : items).map((item) => {
+    const departments = (Array.isArray(item.departments) ? item.departments : []).filter((department) => tailorDepartments.includes(department));
+    return tailorDueDateFor(item, departments);
+  }).filter(Boolean);
+  return dates.sort()[0] || job?.tailorDueDate || '';
+};
+
+// The record that an Owner or Admin sent an order to production without the
+// payment the shop asks for: who, when, and what was missing. Null otherwise.
+export const productionApprovalException = (orderSheet) => {
+  const exception = orderSheet?.productionOverride;
+  if (!exception) return null;
+  return {
+    by: exception.by || 'an Owner or Admin',
+    at: exception.at || null,
+    reason: exception.reason || '',
+  };
+};
+
+// How a fabric line reads wherever fabric is listed. The customer's own fabric
+// carries how much of it they brought, kept for the record; nothing is taken
+// from stock for it.
+export const fabricEntryLabel = (entry) => {
+  if (!entry) return '';
+  if (!entry.clientSupplied) return entry.name || '';
+  if (entry.privateSupplied) return 'Private supplied';
+  const amount = Number(entry.quantity);
+  return amount > 0 ? `Client supplied (${amount} ${entry.unit || 'yards'})` : 'Client supplied';
+};
+
+// What the store wrote when it asked the Inventory Manager to provide the
+// fabric for a garment, or an empty string.
+export const fabricRequirementOf = (item) => String(item?.fabricRequirement?.details || '').trim();
 
 // Every score this tailor was given on this order, out of ten.
 export const scoresForTailor = (job, tailorName) => (job?.items || [])
@@ -778,15 +870,22 @@ export const periodTrend = (records, period, buckets = 11) => {
 };
 
 
-// What has actually been paid in, as opposed to what has been invoiced. Each
-// recorded payment carries the moment it was entered, so a window is summed
-// from those entries. An invoice from before payments were itemised has only
-// a running `paid` figure, which is counted on the day the invoice was raised.
+// What has actually been paid in, as opposed to what has been invoiced: the
+// payments Accounts have approved, counted on the day each was recorded. An
+// unpaid balance is not revenue, and neither is a payment still waiting for
+// review, flagged, or on an invoice that was rejected. A payment recorded after
+// the invoice was raised carries its own review; the payment made when the
+// invoice was raised is approved with the invoice. An invoice from before
+// payments were itemised has only a running `paid` figure, counted on the day
+// the invoice was raised once the invoice is approved.
 export const paymentsRecordedIn = (invoices = [], window = null) => invoices.reduce((sum, invoice) => {
   const history = Array.isArray(invoice.paymentHistory) ? invoice.paymentHistory : [];
+  const invoiceApproved = invoiceApprovalStatus(invoice) === 'Approved';
   const entries = history.length
-    ? history.map((entry) => ({ amount: toNumber(entry.amount), at: entry.recordedAt }))
-    : [{ amount: toNumber(invoice.paid), at: invoice.createdAt }];
+    ? history
+      .filter((entry) => (entry?.reviewStatus ? entry.reviewStatus === 'Approved' : invoiceApproved))
+      .map((entry) => ({ amount: toNumber(entry.amount), at: entry.recordedAt }))
+    : (invoiceApproved ? [{ amount: toNumber(invoice.paid), at: invoice.createdAt }] : []);
   return sum + entries.reduce((inner, entry) => {
     if (!(entry.amount > 0)) return inner;
     if (!window) return inner + entry.amount;
@@ -817,6 +916,13 @@ export const lineDiscountAmount = (item = {}) => {
 // Payment activity only: the order sheet and production touch the invoice too
 // (a tailor assigned, Ready), and must not move it up Accounts' lists.
 export const lastUpdatedAt = (invoice) => new Date(invoice?.paymentUpdatedAt || invoice?.createdAt || 0).getTime() || 0;
+// Whether an approved invoice was approved in the current calendar month. An
+// older invoice with no approval time is placed by the day it was raised.
+export const approvedThisMonth = (invoice, now = new Date()) => {
+  const at = new Date(invoice?.accountApprovedAt || invoice?.createdAt);
+  return !Number.isNaN(at.valueOf()) && at.getFullYear() === now.getFullYear() && at.getMonth() === now.getMonth();
+};
+
 export const byRecentUpdate = (a, b) => lastUpdatedAt(b) - lastUpdatedAt(a);
 
 export const paymentsAwaitingReview = (invoices = []) => invoices.flatMap((invoice) => {

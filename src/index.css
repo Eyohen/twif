@@ -1970,8 +1970,9 @@ dd {
 .accounts-sidebar-help button { margin-top: 4px; border: 1px solid #3b3b3b; color: #fff; text-align: center; }
 .accounts-role-shell .portal-link { margin-top: 0; }
 .accounts-dashboard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; color: #171717; }
-.accounts-kpis { display: grid; grid-template-columns: 1.15fr 1.15fr 1.1fr 1fr 1.05fr 1fr; gap: 14px; }
-.accounts-kpi { position: relative; min-width: 0; min-height: 143px; display: grid; align-content: start; gap: 6px; overflow: hidden; border: 1px solid #eee5da; border-radius: 8px; background: #fff; padding: 16px; }
+/* The headers keep a readable width and scroll sideways rather than sharing the row. */
+.accounts-kpis { display: flex; gap: 14px; overflow-x: auto; padding: 4px 2px 10px; scrollbar-width: thin; }
+.accounts-kpi { position: relative; flex: 0 0 210px; min-width: 0; min-height: 143px; display: grid; align-content: start; gap: 6px; overflow: hidden; border: 1px solid #eee5da; border-radius: 8px; background: #fff; padding: 16px; }
 .accounts-kpi > i { position: absolute; top: 16px; right: 14px; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 8px; background: #fff4df; color: #e18900; font-size: 22px; font-style: normal; }
 .accounts-kpi > span { max-width: calc(100% - 45px); color: #64615d; font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .accounts-kpi > strong { margin-top: 5px; font-size: 22px; line-height: 1; }
@@ -1991,6 +1992,8 @@ dd {
 
 /* ── KPI CARD ENTERPRISE HOVER ───────────────────────────────────── */
 .accounts-kpi, .owner-kpi, .store-order-kpi { transition: box-shadow 0.2s, transform 0.15s; }
+.accounts-kpi.is-link { cursor: pointer; }
+.accounts-kpi.is-link:focus-visible { outline: 2px solid #c97b08; outline-offset: 2px; }
 .accounts-kpi:hover, .owner-kpi:hover { box-shadow: 0 8px 24px rgba(0,0,0,0.1); transform: translateY(-1px); }
 
 .accounts-panel { border: 1px solid #eee5da; border-radius: 8px; background: #fff; overflow: hidden; }
@@ -2049,7 +2052,6 @@ dd {
 .accounts-empty { padding: 22px; color: #777; font-size: 10px; text-align: center; }
 
 @media (max-width: 1300px) {
-  .accounts-kpis { grid-template-columns: repeat(3, 1fr); }
   .accounts-secondary-grid { grid-template-columns: 1fr 1fr; }
   .quick-actions { grid-column: 1 / -1; }
   .accounts-activity > div { grid-template-columns: repeat(3, 1fr); }
@@ -2149,7 +2151,10 @@ dd {
 .orders-register > footer { min-height: 60px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; color: #555; font-size: 8px; }.orders-register > footer > div { display: flex; gap: 7px; }.orders-register > footer button { min-width: 31px; height: 31px; border: 1px solid #e8e0d5; border-radius: 5px; background: #fff; }.orders-register > footer button.active { border-color: #df9a2b; background: #fff8eb; color: #965b00; }.orders-register > footer label { justify-self: end; }.orders-register > footer select { min-height: 32px; border: 1px solid #e8e0d5; border-radius: 5px; background: #fff; padding: 0 10px; font-size: 8px; }
 @media (max-width: 1100px) { .orders-table-kpis { grid-template-columns: repeat(2,1fr); }.orders-register > nav { align-items: stretch; flex-direction: column; padding: 12px 0; }.orders-register > nav > div { overflow-x: auto; }.orders-register-table { overflow-x: auto; } }
 @media (max-width: 700px) { .orders-table-kpis, .orders-register > header { grid-template-columns: 1fr; }.order-date-filter { justify-content: center; }.orders-register > footer { grid-template-columns: 1fr; gap: 12px; padding: 12px 0; }.orders-register > footer label { justify-self: start; } }
-.store-invoice-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+/* The banner keeps every card at a readable width and scrolls sideways when they do not all fit. */
+.store-invoice-kpis, .store-invoice-kpis.os-kpi-row { display: flex; gap: 12px; margin-bottom: 16px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+.store-invoice-kpis > article, .store-invoice-kpis.os-kpi-row > article { flex: 0 0 230px; width: auto; max-width: none; min-width: 0; }
+.store-invoice-kpis > article.is-summary, .store-invoice-kpis.os-kpi-row > article.is-summary { flex-basis: 270px; }
 .store-invoices-panel { overflow: hidden; border: 1px solid #eee5da; border-radius: 8px; background: #fff; }
 .store-invoices-panel > header { min-height: 70px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid #eee5da; padding: 14px 18px; }
 .store-invoices-panel h2 { margin: 0; font-family: var(--font-display); font-size: 20px; }
@@ -4830,14 +4835,18 @@ dd {
   padding: 0 14px;
 }
 
+/* The banner scrolls sideways when its cards do not all fit, rather than squeezing them. */
 .accounts-invoice-kpis {
-  display: grid;
+  display: flex;
   gap: 12px;
-  grid-template-columns: repeat(3, 1fr) 1.25fr;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  scrollbar-width: thin;
   margin-bottom: 14px;
 }
 
 .accounts-invoice-kpis article {
+  flex: 0 0 250px;
   align-items: flex-start;
   background: #fff;
   border: 1px solid #ece7e0;
@@ -11403,3 +11412,104 @@ tbody tr td { border-bottom: 1px solid #f0ece6; }
 .target-card span { font-size: 12px; color: #5a4e42; }
 .target-card-side { display: grid; gap: 8px; justify-items: end; }
 .target-card-side .tailor-workload-bar { width: 140px; }
+
+/* Payments register: ten columns that must stay readable at 100% zoom. The
+   table keeps a width it can be read at and scrolls sideways inside its card
+   rather than squeezing, and nothing in a cell breaks in the middle of a word
+   or a figure. Customer is the one column that may wrap, between words. */
+.workspace .payments-table-desktop table { min-width: 920px; }
+.workspace .payments-table-desktop th,
+.workspace .payments-table-desktop td { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }
+.workspace .payments-table-desktop td:nth-child(3) { white-space: normal; min-width: 150px; overflow-wrap: break-word; }
+/* On a desktop screen the filters sit side by side; on a phone each keeps a full row. */
+@media (min-width: 861px) {
+  .workspace .payments-filter-row select { width: auto; flex: 0 1 150px; min-width: 130px; }
+}
+
+/* My Tasks date filter: the range picker sits beside the status filter and
+   wraps under it on a narrow screen rather than squeezing either. */
+.tailor-date-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tailor-date-range { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tailor-date-range .os-field { flex-direction: row !important; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid #ddd5c8; border-radius: 8px; background: #fff; color: #5a4e42; }
+.tailor-date-range .os-field span { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #8a7a6a; }
+.tailor-date-range .os-field input { width: auto; border: 0; background: transparent; padding: 8px 0; font-size: 13px; }
+@media (min-width: 861px) { .os-page-header:has(.tailor-date-filter) { flex-wrap: wrap; } }
+
+.accounts-invoice-month { margin: 0; padding: 10px 16px; font-size: 12.5px; color: #5a4e42; background: #fffbf0; border-bottom: 1px solid #f0e4bf; }
+.accounts-invoice-month button { border: 0; background: none; padding: 0; color: #8a5a00; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+
+/* A tailor's weekly log, opened: the jobs finished that week. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.week-log-open { padding: 5px 12px; border: 1px solid #ddd5c8; border-radius: 8px; background: #fff; color: #5a4e42; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.week-log-open:hover { background: #faf7f3; }
+.week-log-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.45); }
+.week-log-panel { width: min(760px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; border-radius: 14px; background: #fff; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25); overflow: hidden; }
+.week-log-panel > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid #eee5da; }
+.week-log-panel > header h3 { margin: 0; font-size: 18px; }
+.week-log-panel > header p { margin: 3px 0 0; font-size: 12.5px; color: #8a7a6a; }
+.week-log-panel > header button { border: 0; background: none; font-size: 24px; line-height: 1; cursor: pointer; color: #5a4e42; }
+.week-log-body { overflow-y: auto; padding: 16px 20px 20px; display: grid; gap: 14px; }
+.week-log-note { margin: 0; padding: 28px 0; text-align: center; color: #8a7a6a; font-size: 13.5px; }
+.week-log-job { border: 1px solid #eee5da; border-radius: 12px; padding: 14px 16px; display: grid; gap: 10px; }
+.week-log-job-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.week-log-job-head strong { display: block; font-size: 14px; }
+.week-log-job-head small { color: #8a7a6a; font-family: monospace; font-size: 11.5px; }
+.week-log-job-head > span { font-size: 12px; font-weight: 700; color: #2a7d4f; background: #f0faf4; border: 1px solid #a7f3d0; border-radius: 20px; padding: 3px 10px; }
+.week-log-item { border-top: 1px solid #f3ede5; padding-top: 10px; }
+.week-log-item h4 { margin: 0 0 8px; font-size: 13.5px; }
+.week-log-item dl { margin: 0; display: grid; gap: 7px; }
+.week-log-item dl > div { display: grid; grid-template-columns: 150px 1fr; gap: 10px; }
+.week-log-item dt { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #8a7a6a; padding-top: 1px; }
+.week-log-item dd { margin: 0; font-size: 13px; color: #1a1611; display: grid; gap: 2px; }
+.week-log-production-note { margin: 0; font-size: 12.5px; color: #5a4e42; background: #faf7f3; border-radius: 8px; padding: 8px 10px; }
+@media (max-width: 620px) { .week-log-item dl > div { grid-template-columns: 1fr; gap: 2px; } }
+
+.accounts-invoice-period { margin: 0 0 12px; }
+
+/* Tailor List search. */
+.tailor-search { display: flex; align-items: center; gap: 8px; margin: 14px 16px 4px; padding: 0 12px; border: 1px solid #ddd5c8; border-radius: 8px; background: #fff; color: #8a7a6a; }
+.tailor-search input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 10px 0; font-size: 13.5px; color: #1a1611; }
+.tailor-search input:focus { outline: none; box-shadow: none; }
+.tailor-search-empty { margin: 0; padding: 32px 16px; text-align: center; color: #8a7a6a; font-size: 13.5px; }
+.task-performance { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.task-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 20px; border: 1px solid; font-size: 11.5px; font-weight: 700; }
+.task-chip.is-on-time { background: #f0faf4; color: #2a7d4f; border-color: #a7f3d0; }
+.task-chip.is-late { background: #fff5f0; color: #8a3520; border-color: #f3d5cc; }
+.task-chip.is-score { background: #fffbf0; color: #7a6030; border-color: #f0d88a; }
+.task-chip.is-pending { background: #faf7f3; color: #8a7a6a; border-color: #eee5da; }
+
+/* The store's own description of the fabric it wants Inventory to provide. */
+.fabric-requirement { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px solid #eee5da; border-radius: 8px; background: #faf7f3; }
+.fabric-requirement small { color: #8a7a6a; font-size: 11.5px; }
+.fabric-requirement button { justify-self: start; padding: 0; border: 0; background: none; color: #8a3520; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.fabric-details-card { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; border: 1px solid #f0e4bf; background: #fffbf0; font-size: 12.5px; color: #5a4e42; }
+.fabric-details-card strong { color: #7a6030; }
+
+/* Inventory approvals: Select Multiple and the confirmation before any decision. */
+.approvals-bulk-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 18px; border-bottom: 1px solid #eee5da; background: #faf7f3; }
+.approvals-bulk-bar label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: #5a4e42; cursor: pointer; }
+.approvals-bulk-approve, .approvals-bulk-reject { padding: 6px 14px; border-radius: 6px; border: 1px solid; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.approvals-bulk-approve { background: #f0faf4; color: #2a7d4f; border-color: #a7f3d0; }
+.approvals-bulk-reject { background: #fff5f0; color: #8a3520; border-color: #f3c5b5; }
+.approvals-bulk-approve:disabled, .approvals-bulk-reject:disabled { opacity: .45; cursor: not-allowed; }
+.approvals-confirm-backdrop { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .45); }
+.approvals-confirm { width: min(440px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding: 20px; border-radius: 14px; background: #fff; box-shadow: 0 24px 60px rgba(0, 0, 0, .25); }
+.approvals-confirm h3 { margin: 0 0 8px; font-size: 17px; }
+.approvals-confirm p { margin: 0 0 10px; font-size: 13.5px; color: #5a4e42; line-height: 1.5; }
+.approvals-confirm ul { margin: 0 0 12px; padding-left: 18px; font-size: 13px; color: #1a1611; }
+.approvals-confirm > div { display: flex; gap: 8px; justify-content: flex-end; }
+.approvals-confirm > div button:not(.approvals-bulk-approve):not(.approvals-bulk-reject) { padding: 6px 14px; border-radius: 6px; border: 1px solid #ddd5c8; background: #fff; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+
+/* Shopify Sync */
+.shopify-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.shopify-steps li { display: flex; align-items: flex-start; gap: 10px; color: #8a3520; }
+.shopify-steps li.is-done { color: #2a7d4f; }
+.shopify-steps li svg { margin-top: 2px; flex-shrink: 0; }
+.shopify-steps strong { display: block; font-size: 13px; color: #1a1611; }
+.shopify-steps small { display: block; font-size: 12px; color: #8a7a6a; }
+.shopify-action { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid #ddd5c8; border-radius: 8px; background: #fff; color: #5a4e42; font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.shopify-action:disabled { opacity: .5; cursor: not-allowed; }
+.shopify-action.is-primary { background: #1a1611; border-color: #1a1611; color: #fff; }
+.shopify-import-figures { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: #5a4e42; }
+.shopify-import-figures strong { font-size: 18px; color: #1a1611; margin-right: 4px; }
+.shopify-import-figures .is-bad strong { color: #8a3520; }

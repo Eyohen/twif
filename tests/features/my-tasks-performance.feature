@@ -1,0 +1,36 @@
+Feature: On Time or Late, and the score, on each of a tailor's jobs
+  A job in My Tasks says whether the tailor marked their department ready by the
+  date Production gave them, and shows the score once the order is Ready and scored.
+
+  Scenario: A department marked ready after its due date reads Late
+    Given the tailor has a task due yesterday
+    When the tailor starts it and marks their department ready
+    And I am signed in as the Tailor
+    And I open the My Tasks page
+    Then that task should read "Late"
+
+  Scenario: A department marked ready before its due date reads On Time
+    Given the tailor has a task due tomorrow
+    When the tailor starts it and marks their department ready
+    And I am signed in as the Tailor
+    And I open the My Tasks page
+    Then that task should read "On Time"
+
+  Scenario: The score appears once the order is Ready and has been scored
+    Given the tailor has a task due tomorrow
+    When the tailor starts it and marks their department ready
+    And the Production Manager confirms that task's order as ready
+    And I am signed in as the Tailor
+    And I open the My Tasks page
+    Then that task should read "Not scored yet"
+    When the Production Manager scores the tailor 8 for that task
+    And I open the My Tasks page
+    Then that task should read "Score 8 / 10"
+
+  Scenario: A task that is not finished shows neither
+    Given the tailor has a task due tomorrow
+    And I am signed in as the Tailor
+    When I open the My Tasks page
+    Then that task should not read "On Time"
+    And that task should not read "Late"
+    And that task should not read "Score"

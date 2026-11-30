@@ -91,17 +91,17 @@ Feature: The rules production runs on
       Then Start Work should be offered
       And Mark Ready should not be offered
 
-    # Marking a job Ready is the Production Manager's. The button stays on the
-    # tailor's card, disabled, and the server refuses the request as well.
-    Scenario: A started job no longer offers Start Work, and Mark Ready stays disabled for the tailor
+    # Mark Ready is the tailor's to use once work has started: it marks their own
+    # department, and the Production Manager confirms the order itself.
+    Scenario: A started job no longer offers Start Work, and Mark Ready becomes available to the tailor
       Given a tailor has a job that has not been started
       When the tailor starts that job
-      Then Mark Ready should not be offered
+      Then Mark Ready should be offered
       And Start Work should not be offered
 
-    Scenario: The server refuses a tailor who tries to mark a job Ready
+    Scenario: A tailor marking a job Ready does not make the order Ready
       Given a tailor has a job that has not been started
       When the tailor starts that job
       And the tailor tries to mark that job Ready through the API
-      Then the request should be refused
+      Then the request should be accepted
       And the job should still be in progress

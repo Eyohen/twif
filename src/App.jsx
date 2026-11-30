@@ -39,16 +39,17 @@ import {
   isInvoiceApproved, canShowJobInProduction, productionBlockReason, productionJobFromInvoice,
   mergeJobsByInvoice, classNames, isAwaitingPayment, isFullyPaid, paidPercent, DEFAULT_RELEASE_PERCENT,
   worksOnJob, jobTailors, averageScore, byRecentUpdate,
-  invoiceDocumentPayload, PERIOD_OPTIONS, filterByPeriod, periodTrend, addDaysIso, isEliteCustomer,
-  periodWindow, previousWindow, withinWindow, changeAgainst, changeLabel, LOG_PERIODS, paymentsRecordedIn, lineDiscountAmount,
+  invoiceDocumentPayload, PERIOD_OPTIONS, filterByPeriod, periodTrend, isEliteCustomer,
+  periodWindow, previousWindow, withinWindow, changeAgainst, changeLabel, LOG_PERIODS, paymentsRecordedIn, lineDiscountAmount, approvedThisMonth, fabricEntryLabel, fabricRequirementOf,
   amountReceived, invoicePayable, formatMoment, CUSTOMER_TRACKING_STEPS,
   fitNoteFromOrderSheet, orderNoteFromOrderSheet,
   openDocumentTab, presentInvoiceDocument, downloadInvoicePdf as saveInvoicePdf,
   useStores,
   useDepartments,
-  daysUntilDue, dueDateLabel, isFinishedStatus, isOrder,
+  daysUntilDue, dueDateLabel, isFinishedStatus, isOrder, departmentReadiness,
   paymentsAwaitingReview, paymentReviewLabel, reviewPayment, clarifyPayment, hasFlaggedPayment,
 } from './utils/oms';
+import { startVisiblePolling } from './utils/polling';
 import { DEPARTMENT_FIELDS, departmentConfig, missingDepartmentDetails } from './config/departmentFields';
 import { isValidPhone, phoneDigits, PHONE_ERROR, PHONE_MAX_LENGTH, PHONE_PATTERN } from './utils/phone';
 import DiscountField from './components/oms/DiscountField';
@@ -175,6 +176,16 @@ const NAV_LABEL_OVERRIDES = {
 
 // Today, Yesterday, This Week, This Month, All Time and a Custom range.
 const INVOICE_PERIODS = [...DEFAULT_PERIODS.slice(0, 4), ALL_TIME, DEFAULT_PERIODS[4]];
+
+// Whether an invoice belongs under one of the status tabs on the Invoices page.
+// The tab counts, the list and the Total Invoice summary all read through this,
+// so they always agree.
+const matchesInvoiceStatus = (invoice, key) => key === 'All'
+  || (key === 'Pending' && invoiceApprovalStatus(invoice) === 'Pending Accounts')
+  || (key === 'Flagged' && (invoiceApprovalStatus(invoice) === 'Flagged' || hasFlaggedPayment(invoice)))
+  || (key === 'FullyPaid' && invoice.paymentStatus === 'Fully Paid')
+  || (key === 'Partial' && invoice.paymentStatus === 'Partial Paid')
+  || (key === 'AwaitingPayment' && isAwaitingPayment(invoice));
 
 function navLabel(role, item) {
   return NAV_LABEL_OVERRIDES[role]?.[item] || item;
@@ -316,7 +327,7 @@ function AccountsOverview({ sentInvoices = [], onApproveInvoice, onInvoiceUpdate
   const [actionError, setActionError] = useState('');
   const [activeKpiDot, setActiveKpiDot] = useState(0);
   const kpiScrollRef = useRef(null);
-  const KPI_COUNT = 6;
+  const KPI_COUNT = 7;
   const handleKpiScroll = () => {
     if (!kpiScrollRef.current) return;
     const { scrollLeft, scrollWidth } = kpiScrollRef.current;
@@ -331,7 +342,9 @@ function AccountsOverview({ sentInvoices = [], onApproveInvoice, onInvoiceUpdate
   }, []);
 
   const pending = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Pending Accounts');
-  const approved = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Approved');
+  // "This Month" is the calendar month the invoice was approved in. It is read
+  // when the page is drawn, so it moves on by itself at the turn of the month.
+  const approved = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Approved' && approvedThisMonth(invoice));
   const flagged = sentInvoices.filter((invoice) => ['Flagged', 'Rejected'].includes(invoiceApprovalStatus(invoice)));
   const partial = sentInvoices.filter((invoice) => invoice.paymentStatus === 'Partial Paid');
   const paid = sentInvoices.filter((invoice) => invoice.paymentStatus === 'Fully Paid');
@@ -363,14 +376,29 @@ function AccountsOverview({ sentInvoices = [], onApproveInvoice, onInvoiceUpdate
       <div className="kpi-carousel-wrap">
         <section className="accounts-kpis" ref={kpiScrollRef} onScroll={handleKpiScroll}>
           {[
-            ['Awaiting Review', pending.length, 'Invoices', money.format(pendingTotal), 'Total Amount', 'dark', '▣'],
-            ['Approved (This Month)', approved.length, 'Invoices', money.format(approvedTotal), 'Total Amount', 'green', '▤'],
-            ['Rejected / Flagged', flagged.length, 'Invoices', money.format(flagged.reduce((sum, invoice) => sum + toNumber(invoice.total), 0)), 'Total Amount', 'red', '⚑'],
-            ['Partial Payments', partial.length, 'Invoices', money.format(partialTotal), 'Outstanding', 'gold', '◔'],
-            ['Total Invoiced', money.format(total), 'Across all invoices', '↗ 18.7% vs last 30 days', '', 'chart', '⌁'],
-            ['Inventory Alerts', lowStock.length, 'Items', 'Requires attention', '', 'alert', '△'],
-          ].map(([label, value, line, amount, caption, tone, icon]) => (
-            <article className={`accounts-kpi accounts-${tone}`} key={label}>
+            // The last entry is where the header leads: the page, and the
+            // filter that page opens with.
+            ['Awaiting Review', pending.length, 'Invoices', money.format(pendingTotal), 'Total Amount', 'dark', '▣', ['Invoices', { filter: 'awaiting-review' }]],
+            ['Approved (This Month)', approved.length, 'Invoices', money.format(approvedTotal), 'Total Amount', 'green', '▤', ['Invoices', { filter: 'approved-month' }]],
+            ['Rejected / Flagged', flagged.length, 'Invoices', money.format(flagged.reduce((sum, invoice) => sum + toNumber(invoice.total), 0)), 'Total Amount', 'red', '⚑', ['Invoices', { filter: 'rejected-flagged' }]],
+            ['Partial Payments', partial.length, 'Invoices', money.format(partialTotal), 'Outstanding', 'gold', '◔', ['Invoices', { filter: 'partial' }]],
+            ['Total Invoiced', money.format(total), 'Across all invoices', '↗ 18.7% vs last 30 days', '', 'chart', '⌁', ['Invoices', { filter: 'all' }]],
+            // What customers have actually paid, as against the invoiced value
+            // beside it — an unpaid invoice is not revenue.
+            ['Total Revenue', money.format(paymentsRecordedIn(sentInvoices)), 'Payments received', 'Across all invoices', '', 'green', '₦'],
+            ['Inventory Alerts', lowStock.length, 'Items', 'Requires attention', '', 'alert', '△', ['Inventory', { stock: 'low' }]],
+          ].map(([label, value, line, amount, caption, tone, icon, target]) => (
+            <article
+              className={`accounts-kpi accounts-${tone}${target ? ' is-link' : ''}`}
+              key={label}
+              {...(target ? {
+                role: 'link',
+                tabIndex: 0,
+                'aria-label': `${label}: open ${target[0]}`,
+                onClick: () => onNavigate?.(...target),
+                onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onNavigate?.(...target); } },
+              } : {})}
+            >
               <i>{icon}</i><span>{label}</span><strong>{value}</strong><small>{line}</small><b>{amount}</b>{caption ? <em>{caption}</em> : null}
             </article>
           ))}
@@ -1803,7 +1831,6 @@ function EditInvoicePage({ invoice, onClose, onSaved }) {
   const [customerName, setCustomerName] = useState(invoice.customer || '');
   const [customerPhone, setCustomerPhone] = useState(() => phoneDigits(invoice.customerPhone || invoice.phone || ''));
   const [customerEmail, setCustomerEmail] = useState(invoice.customerEmail || invoice.email || '');
-  const [dueDate, setDueDate] = useState(invoice.dueDate ? String(invoice.dueDate).slice(0, 10) : '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [clarification, setClarification] = useState('');
@@ -1939,7 +1966,6 @@ function EditInvoicePage({ invoice, onClose, onSaved }) {
         customer: customerName,
         phone: customerPhone,
         email: customerEmail,
-        dueDate,
         storeKey: storeKey || invoiceState.storeKey,
         items: items.map((item) => ({
           description: item.description,
@@ -2000,7 +2026,6 @@ function EditInvoicePage({ invoice, onClose, onSaved }) {
         customerName,
         customerPhone,
         customerEmail,
-        dueDate,
         ...(flaggedForClarification ? { clarification: clarification.trim(), ...(clarificationImages.length ? { clarificationImages } : {}) } : {}),
         ...(!isApproved && storeKey ? { store: storeKey } : {}),
         ...(!isApproved && removedEvidenceIndexes.length ? { removePaymentEvidenceAt: removedEvidenceIndexes } : {}),
@@ -2023,7 +2048,7 @@ function EditInvoicePage({ invoice, onClose, onSaved }) {
       <div className="edit-invoice">
         <h3>Edit {invoice.invoiceNumber}</h3>
         <p className="edit-invoice-note">
-          Correct the customer's details, due date, and the items on this invoice.
+          Correct the customer's details and the items on this invoice.
         </p>
 
         {flaggedForClarification ? (
@@ -2088,10 +2113,6 @@ function EditInvoicePage({ invoice, onClose, onSaved }) {
           <label className="os-field">
             <span>Email</span>
             <input type="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} />
-          </label>
-          <label className="os-field">
-            <span>Due date</span>
-            <input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
           </label>
           <label className="os-field">
             <span>Store</span>
@@ -2633,7 +2654,7 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
   };
 
   const [activeInvoiceKpiDot, setActiveInvoiceKpiDot] = useState(0);
-  const INVOICE_KPI_COUNT = 4;
+  const INVOICE_KPI_COUNT = 5;
   const handleInvoiceKpiScroll = () => {
     if (!invoiceKpiRef.current) return;
     const { scrollLeft, scrollWidth } = invoiceKpiRef.current;
@@ -2641,13 +2662,7 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
   };
   const filteredInvoices = sentInvoices.filter((invoice) => {
     const matchesSearch = `${invoice.invoiceNumber} ${invoice.customer} ${invoice.store} ${invoice.paymentStatus}`.toLowerCase().includes(search.toLowerCase());
-    const matchesStatus = statusFilter === 'All'
-      || (statusFilter === 'Pending' && invoiceApprovalStatus(invoice) === 'Pending Accounts')
-      || (statusFilter === 'Flagged' && (invoiceApprovalStatus(invoice) === 'Flagged' || hasFlaggedPayment(invoice)))
-      || (statusFilter === 'FullyPaid' && invoice.paymentStatus === 'Fully Paid')
-      || (statusFilter === 'Partial' && invoice.paymentStatus === 'Partial Paid')
-      || (statusFilter === 'AwaitingPayment' && isAwaitingPayment(invoice));
-    return matchesSearch && matchesStatus;
+    return matchesSearch && matchesInvoiceStatus(invoice, statusFilter);
   });
   const total = sentInvoices.reduce((sum, invoice) => sum + toNumber(invoice.total), 0);
   const pending = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Pending Accounts');
@@ -2703,14 +2718,23 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
     const paidAmount = amountReceived(invoice);
     const balance = paidAmount === null ? null : Math.max(0, invoicePayable(invoice) - paidAmount);
     const asMoney = (value) => (value === null ? 'Not recorded' : money.format(value));
-    const dueDate = invoice.dueDate || invoice.deliveryDate || job.delivery;
+    // The delivery date is the one chosen on the order sheet, the same one the
+    // Orders list shows. The invoice has no date of its own to compete with it.
+    const deliveryDate = job.delivery || invoice.deliveryDate;
+    // Every line on the invoice, not just the first. Older records without a
+    // list of lines still show the one item they were stored with.
+    const invoiceLines = Array.isArray(invoice.items) && invoice.items.length
+      ? invoice.items
+      : [{ description: invoice.item || 'Custom Order', quantity: invoice.pieces || 1 }];
+    const invoiceLineNames = invoiceLines.map((line) => line.description || line.name).filter(Boolean);
+    const invoicePieces = invoiceLines.reduce((sum, line) => sum + (toNumber(line.quantity) || 1), 0);
     return (
       <div className="store-order-detail">
         <div className="store-detail-toolbar"><button type="button" onClick={() => setSelectedInvoice(null)}>← &nbsp; Back to Invoices</button><div><button type="button" disabled={Boolean(downloadingInvoiceNumber)} aria-busy={downloadingInvoiceNumber === invoice.invoiceNumber} onClick={() => downloadInvoicePdf(invoice)}>{downloadingInvoiceNumber === invoice.invoiceNumber ? <><LoaderCircle className="invoice-download-spinner" size={14} /> &nbsp; Preparing…</> : <>▣ &nbsp; Print</>}</button></div></div>
         <section className="store-order-hero">
-          <div><span>{invoice.invoiceNumber}</span><h2>{invoice.customer}</h2><p>{invoice.item || 'Custom Order'} · {invoice.pieces || job.pieces || 1} {(invoice.pieces || job.pieces || 1) === 1 ? 'piece' : 'pieces'} · {invoice.store}</p></div>
+          <div><span>{invoice.invoiceNumber}</span><h2>{invoice.customer}</h2><p>{invoiceLineNames.join(', ') || invoice.item || 'Custom Order'} · {invoicePieces} {invoicePieces === 1 ? 'piece' : 'pieces'} · {invoice.store}</p></div>
           <Status>{invoice.paymentStatus}</Status>
-          <dl><div><dt>▣ &nbsp; Invoice Date</dt><dd>{formatMoment(invoice.invoiceDate || invoice.createdAt)}</dd></div><div><dt>▣ &nbsp; Due Date</dt><dd>{formatMoment(dueDate)}</dd></div><div><dt>▱ &nbsp; Store</dt><dd>{invoice.store} Store</dd></div></dl>
+          <dl><div><dt>▣ &nbsp; Invoice Date</dt><dd>{formatMoment(invoice.invoiceDate || invoice.createdAt)}</dd></div><div><dt>▣ &nbsp; Delivery Date</dt><dd>{deliveryDate ? formatMoment(deliveryDate) : 'Not set'}</dd></div><div><dt>▱ &nbsp; Store</dt><dd>{invoice.store} Store</dd></div></dl>
         </section>
         {/* Payments and Notes & History were tabs that could be clicked and
             changed nothing — there was only ever one panel behind them. */}
@@ -2720,6 +2744,34 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
               <div><dt>Payment Status</dt><dd><Status>{invoice.paymentStatus}</Status></dd><dt>Payment Method</dt><dd>{invoice.paymentMethod || '—'}</dd><dt>Store</dt><dd>{invoice.store} Store</dd><dt>Customer Phone</dt><dd>{invoice.phone || job.phone || '—'}</dd></div>
               <div><dt>Invoice Number</dt><dd><strong>{invoice.invoiceNumber}</strong></dd><dt>Sales Person</dt><dd>{invoice.createdBy || '—'}</dd><dt>Customer Email</dt><dd>{invoice.email || '—'}</dd></div>
             </dl></section>
+            <section className="store-detail-panel invoice-items" aria-label="Items on this invoice">
+              <h3>Items ({invoiceLines.length})</h3>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ textAlign: 'left', color: '#777', fontSize: 11 }}>
+                      <th style={{ padding: '0 8px 8px 0' }}>Item</th>
+                      <th style={{ padding: '0 8px 8px' }}>Qty</th>
+                      <th style={{ padding: '0 8px 8px', textAlign: 'right' }}>Rate</th>
+                      <th style={{ padding: '0 0 8px 8px', textAlign: 'right' }}>Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoiceLines.map((line, index) => (
+                      <tr key={line.id || index} style={{ borderTop: '1px solid #f3ede5' }}>
+                        <td style={{ padding: '10px 8px 10px 0', fontWeight: 700 }}>
+                          {line.description || line.name || 'Custom Order'}
+                          {line.note ? <div style={{ fontWeight: 400, color: '#8a7a6a', fontSize: 12, marginTop: 2 }}>{line.note}</div> : null}
+                        </td>
+                        <td style={{ padding: '10px 8px' }}>{toNumber(line.quantity) || 1}</td>
+                        <td style={{ padding: '10px 8px', textAlign: 'right' }}>{line.rate !== undefined && line.rate !== null ? money.format(toNumber(line.rate)) : '—'}</td>
+                        <td style={{ padding: '10px 0 10px 8px', textAlign: 'right', fontWeight: 700 }}>{line.amount !== undefined && line.amount !== null ? money.format(toNumber(line.amount)) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
             <section className="store-detail-panel order-timeline"><h3>Timeline</h3><div><article className="done"><i>✓</i><span><strong>Invoice Created</strong><small>{invoice.createdBy ? `by ${invoice.createdBy}` : `${invoice.store} store`}</small></span><time>{formatMoment(invoice.createdAt)}</time></article>{isAwaitingPayment(invoice) ? null : <article className="paid"><i>●</i><span><strong>Payment Recorded ({invoice.paymentStatus})</strong><small>{paidAmount === null ? 'Amount not recorded' : `${money.format(paidAmount)} received`}{invoice.paymentMethod ? ` · ${invoice.paymentMethod}` : ''}</small></span><time>{invoice.paymentHistory?.length ? formatMoment(invoice.paymentHistory[invoice.paymentHistory.length - 1].recordedAt) : '—'}</time></article>}{/* This step was fixed at a hollow marker with a dash for the time, so
                   the timeline never moved on however the invoice stood. */}
               {(() => {
@@ -2768,6 +2820,9 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
   const fullyPaid = sentInvoices.filter(isFullyPaid);
   const awaitingPayment = sentInvoices.filter(isAwaitingPayment);
 
+  const statusInvoices = sentInvoices.filter((invoice) => matchesInvoiceStatus(invoice, statusFilter));
+  const statusInvoicesTotal = statusInvoices.reduce((sum, invoice) => sum + toNumber(invoice.total), 0);
+
   const tabs = [
     { key: 'All', label: 'All', count: sentInvoices.length },
     { key: 'Pending', label: 'Awaiting Approval', count: pending.length },
@@ -2776,6 +2831,7 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
     { key: 'Partial', label: 'Partial Paid', count: partial.length },
     { key: 'FullyPaid', label: 'Fully Paid', count: fullyPaid.length },
   ];
+  const statusTabLabel = tabs.find((tab) => tab.key === statusFilter)?.label || 'All';
 
   return (
     <div className="os-page">
@@ -2801,12 +2857,15 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
       <div className="kpi-carousel-wrap">
         <section className="store-invoice-kpis os-kpi-row" ref={invoiceKpiRef} onScroll={handleInvoiceKpiScroll}>
           {[
+            // What the tab chosen below holds: how many invoices and what they
+            // come to together. It follows the tab, the period and the store.
+            { icon: <FileText size={18} strokeWidth={1.5} />, label: 'Total Invoice', value: statusInvoices.length, detail: `${money.format(statusInvoicesTotal)} · ${statusTabLabel}`, tone: 'gold', summary: true },
             { icon: <FileText size={18} strokeWidth={1.5} />, label: 'Total Sent', value: sentInvoices.length, detail: money.format(total), tone: 'gold' },
             { icon: <Clock size={18} strokeWidth={1.5} />, label: 'Awaiting Approval', value: pending.length, detail: 'Pending accounts review', tone: 'gold' },
             { icon: <CreditCard size={18} strokeWidth={1.5} />, label: 'Awaiting Payment', value: awaitingPayment.length, detail: 'Outstanding balances', tone: 'blue' },
             { icon: <CheckCircle size={18} strokeWidth={1.5} />, label: 'Fully Paid', value: fullyPaid.length, detail: 'Cleared invoices', tone: 'green' },
-          ].map(({ icon, label, value, detail, tone }) => (
-            <article className={`store-order-kpi ${tone}`} key={label}>
+          ].map(({ icon, label, value, detail, tone, summary }) => (
+            <article className={`store-order-kpi ${tone}${summary ? ' is-summary' : ''}`} key={label} aria-label={summary ? `Total Invoice: ${value} invoices, ${detail}` : undefined}>
               <i style={{ display: 'flex', alignItems: 'center' }}>{icon}</i>
               <span>{label}</span>
               <strong>{value}</strong>
@@ -3426,9 +3485,6 @@ function NewInvoiceView({ currentRole, onInvoiceSent, prefillCustomer, onCancel 
     invoiceNumber: invoiceSeed(),
     trackingToken: trackingTokenSeed(),
     invoiceDate: todayIso(),
-    // An invoice stands for 48 hours, so the due date follows from the day it
-    // was raised rather than being set by hand to today.
-    dueDate: addDaysIso(todayIso(), 2),
     // Arrives filled in when the invoice was started from a customer profile.
     customerName: prefillCustomer?.fullName || '',
     customerPhone: prefillCustomer?.phone || '',
@@ -3632,7 +3688,6 @@ function NewInvoiceView({ currentRole, onInvoiceSent, prefillCustomer, onCancel 
     store: form.store,
     invoiceNumber: form.invoiceNumber,
     invoiceDate: form.invoiceDate,
-    dueDate: form.dueDate,
     recipientEmail: form.customerEmail,
     createdByName: currentRole?.name || 'Store Manager',
     // The key, not the label. Sending "Fully Paid" where the server expects
@@ -3781,7 +3836,8 @@ function NewInvoiceView({ currentRole, onInvoiceSent, prefillCustomer, onCancel 
         orderStatus: paymentStatusLabels[payload.paymentStatus],
         item: firstItem.description || '',
         pieces: firstItem.quantity || 1,
-        deliveryDate: payload.dueDate,
+        // Set later, on the order sheet.
+        deliveryDate: '',
         itemNote: firstItem.note || payload.notes?.[0] || '',
         trackingToken: payload.trackingToken,
         trackingUrl: payload.trackingUrl,
@@ -3828,7 +3884,7 @@ function NewInvoiceView({ currentRole, onInvoiceSent, prefillCustomer, onCancel 
     return <div className="invoice-preview-page-v2">
       <header><button type="button" onClick={() => setPreviewMode(false)}>← &nbsp; Back to Invoice</button><div><small>INVOICE</small><strong>{form.invoiceNumber}</strong><Status>{previewLoading ? 'Preparing…' : 'Not Sent Yet'}</Status></div></header>
       <section className="invoice-preview-title"><div><h2>{previewTab === 'invoice' ? 'Invoice Preview' : 'Email Preview'}</h2><p>This is how your {previewTab === 'invoice' ? 'invoice' : 'email'} will appear to the customer.</p></div><nav><button className={previewTab === 'invoice' ? 'active' : ''} onClick={() => setPreviewTab('invoice')}>Invoice Preview</button><button className={previewTab === 'email' ? 'active' : ''} onClick={() => setPreviewTab('email')}>Email Preview</button></nav></section>
-      {previewTab === 'invoice' ? <InvoiceDocumentPreview html={previewHtml} invoiceNumber={form.invoiceNumber} /> : <section className="email-preview-layout"><main><dl><dt>From:</dt><dd>The Way It Fits &lt;info@twif.com&gt;</dd><dt>To:</dt><dd>{form.customerEmail}</dd><dt>Subject:</dt><dd>Your twif Invoice {form.invoiceNumber}</dd></dl><article><div className="email-logo">twif</div><h2>Your Invoice is Ready</h2><p>Hello {form.customerName.split(' ')[0] || 'Customer'},</p><p>Thank you for choosing The Way It Fits. Your invoice has been prepared and is attached below.</p><section>{[['Invoice Number', form.invoiceNumber], [outstanding > 0 ? 'Amount Due' : 'Paid In Full', money.format(outstanding > 0 ? outstanding : balanceDue)], ['Due Date', new Date(`${form.dueDate}T00:00:00`).toLocaleDateString('en-GB')], ['Status', paymentStatusLabels[form.paymentStatus]]].map(([label,value]) => <span key={label}><small>{label}</small><strong>{value}</strong></span>)}</section><div>{/* These two are part of the picture of the email, not controls on this screen — clicking them here did nothing. */}<span>Download Invoice PDF</span><span>Track Your Order</span></div><h3>Order Summary</h3>{items.filter((item) => item.description).map((item) => <p className="email-order-line" key={item.id}><span>{item.description} × {item.quantity}</span><strong>{money.format(item.amount)}</strong></p>)}<p className="email-balance"><span>{outstanding > 0 ? 'Balance Due' : 'Paid In Full'}</span><strong>{money.format(outstanding > 0 ? outstanding : balanceDue)}</strong></p></article></main><aside><h3>Email Details</h3><dl><dt>Recipient</dt><dd>{form.customerEmail}</dd><dt>Subject</dt><dd>Your twif Invoice {form.invoiceNumber}</dd><dt>Attachment</dt><dd>{form.invoiceNumber}.pdf</dd><dt>Tracking Link</dt><dd>✓ Will be included</dd><dt>Payment Evidence</dt><dd>{paymentEvidence?.name || 'Not required'}</dd></dl></aside></section>}
+      {previewTab === 'invoice' ? <InvoiceDocumentPreview html={previewHtml} invoiceNumber={form.invoiceNumber} /> : <section className="email-preview-layout"><main><dl><dt>From:</dt><dd>The Way It Fits &lt;info@twif.com&gt;</dd><dt>To:</dt><dd>{form.customerEmail}</dd><dt>Subject:</dt><dd>Your twif Invoice {form.invoiceNumber}</dd></dl><article><div className="email-logo">twif</div><h2>Your Invoice is Ready</h2><p>Hello {form.customerName.split(' ')[0] || 'Customer'},</p><p>Thank you for choosing The Way It Fits. Your invoice has been prepared and is attached below.</p><section>{[['Invoice Number', form.invoiceNumber], [outstanding > 0 ? 'Amount Due' : 'Paid In Full', money.format(outstanding > 0 ? outstanding : balanceDue)], ['Delivery Date', 'To be confirmed'], ['Status', paymentStatusLabels[form.paymentStatus]]].map(([label,value]) => <span key={label}><small>{label}</small><strong>{value}</strong></span>)}</section><div>{/* These two are part of the picture of the email, not controls on this screen — clicking them here did nothing. */}<span>Download Invoice PDF</span><span>Track Your Order</span></div><h3>Order Summary</h3>{items.filter((item) => item.description).map((item) => <p className="email-order-line" key={item.id}><span>{item.description} × {item.quantity}</span><strong>{money.format(item.amount)}</strong></p>)}<p className="email-balance"><span>{outstanding > 0 ? 'Balance Due' : 'Paid In Full'}</span><strong>{money.format(outstanding > 0 ? outstanding : balanceDue)}</strong></p></article></main><aside><h3>Email Details</h3><dl><dt>Recipient</dt><dd>{form.customerEmail}</dd><dt>Subject</dt><dd>Your twif Invoice {form.invoiceNumber}</dd><dt>Attachment</dt><dd>{form.invoiceNumber}.pdf</dd><dt>Tracking Link</dt><dd>✓ Will be included</dd><dt>Payment Evidence</dt><dd>{paymentEvidence?.name || 'Not required'}</dd></dl></aside></section>}
       {message ? <div className={`invoice-message${messageIsError ? ' invoice-message-error' : ''}`}>{message}</div> : null}
       <footer><button type="button" onClick={() => setPreviewMode(false)}>Back</button><div><button disabled={previewLoading || !previewHtml} onClick={() => saveInvoicePdf(previewHtml, form.invoiceNumber)}>⇩ &nbsp; Download PDF</button><button onClick={() => setPreviewTab('email')}>✉ &nbsp; Preview Email</button><button className="primary-action" onClick={() => sendInvoice(false)} disabled={sending}>{sending ? 'Sending…' : '➤  Send Invoice'}</button></div></footer>
     </div>;
@@ -4056,10 +4112,6 @@ function NewInvoiceView({ currentRole, onInvoiceSent, prefillCustomer, onCancel 
               <label className="os-field">
                 <span>Invoice Date</span>
                 <input type="date" value={form.invoiceDate} onChange={(event) => updateForm('invoiceDate', event.target.value)} />
-              </label>
-              <label className="os-field">
-                <span>Due Date</span>
-                <input type="date" value={form.dueDate} onChange={(event) => updateForm('dueDate', event.target.value)} />
               </label>
               {evidenceRequired ? (
                 <label className="os-field os-field-full">
@@ -4464,6 +4516,9 @@ const emptyOrderItem = () => ({
   // each carries its own quantity. Empty is fine: choosing fabric is
   // Production's or Inventory's job, not the store's.
   fabrics: [],
+  // When the store asks Inventory to provide the fabric: what is wanted, in the
+  // store's own words. null while that option is not chosen.
+  fabricRequirement: null,
   fabric: '',
   fabricId: '',
   fabricUnit: '',
@@ -4790,17 +4845,26 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
       fabric: first?.name || '',
       fabricId: first?.fabricId || '',
       fabricUnit: first?.unit || '',
-      fabricUsage: first?.quantity || '',
+      // What the customer brings is recorded on its own line, not as stock to
+      // be taken, so it is never mirrored as usage.
+      fabricUsage: first?.clientSupplied ? '' : (first?.quantity || ''),
     };
   };
 
   const addFabric = (index, fabricId) => {
     if (!fabricId) return;
+    // "Inventory Manager to provide" is not a fabric from stock: it is a
+    // description of what is needed, written by the store, that Inventory reads
+    // and picks the fabric from.
+    if (fabricId === 'inventory-provides') {
+      if (!sheetForm.items[index].fabricRequirement) updateItem(index, { fabricRequirement: { details: '' } });
+      return;
+    }
     const current = sheetForm.items[index].fabrics || [];
     if (current.some((entry) => entry.fabricId === fabricId || (fabricId === 'client-supplied' && entry.clientSupplied))) return;
 
     const chosen = fabricId === 'client-supplied'
-      ? { fabricId: '', name: 'Client supplied', unit: '', quantity: '', clientSupplied: true }
+      ? { fabricId: '', name: 'Client supplied', unit: 'yards', quantity: '', clientSupplied: true }
       : (() => {
         const item = inventory.find((fabric) => fabric.id === fabricId);
         return item ? { fabricId: item.id, name: item.name, unit: item.unit, quantity: '' } : null;
@@ -4808,6 +4872,14 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
     if (!chosen) return;
 
     updateItem(index, withFabricSummary([...current, chosen]));
+  };
+
+  // How much fabric the customer handed over, kept for the record.
+  const updateClientSupplied = (index, patch) => {
+    const next = (sheetForm.items[index].fabrics || []).map((entry) => (
+      entry.clientSupplied && !entry.privateSupplied ? { ...entry, ...patch } : entry
+    ));
+    updateItem(index, withFabricSummary(next));
   };
 
   const updateFabricQuantity = (index, fabricId, quantity) => {
@@ -4917,6 +4989,20 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
     const departmentProblem = missingDepartmentDetails(items, departments);
     if (departmentProblem) {
       setMessage(`Complete the required department details before saving: ${departmentProblem}.`);
+      return;
+    }
+
+    // Asking Inventory to provide the fabric means saying what is wanted, and the
+    // fabric the customer brings is recorded with how much of it came.
+    const missingDetails = items.findIndex((item) => item.fabricRequirement && !String(item.fabricRequirement.details || '').trim());
+    if (missingDetails !== -1) {
+      setMessage(`Item ${missingDetails + 1}: say what fabric the Inventory Manager should provide.`);
+      return;
+    }
+    const missingClientQuantity = items.findIndex((item) => (item.fabrics || [])
+      .some((entry) => entry.clientSupplied && !entry.privateSupplied && !(Number(entry.quantity) > 0)));
+    if (missingClientQuantity !== -1) {
+      setMessage(`Item ${missingClientQuantity + 1}: enter the quantity of fabric the client is supplying.`);
       return;
     }
 
@@ -5404,11 +5490,25 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                               <strong>{entry.name}</strong>
                               <small>
                                 {entry.clientSupplied
-                                  ? 'The customer is bringing this'
+                                  ? 'The customer is bringing this — enter how much'
                                   : `${available} ${stock?.unit || entry.unit} in stock`}
                               </small>
                             </div>
-                            {entry.clientSupplied ? <span className="fabric-supplied">Customer&apos;s own</span> : (
+                            {entry.clientSupplied ? (
+                              <label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  required
+                                  value={entry.quantity ?? ''}
+                                  onChange={(event) => updateClientSupplied(index, { quantity: event.target.value })}
+                                  placeholder="Quantity"
+                                  aria-label="Quantity of fabric the client is supplying"
+                                />
+                                <span>{entry.unit || 'yards'}</span>
+                              </label>
+                            ) : (
                               <label>
                                 <input
                                   type="number"
@@ -5447,13 +5547,33 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                     {/* Choosing fabric from stock is Production's and Inventory's
                         job. The store only says when the customer brings their own. */}
                     <option value="client-supplied">Client supplied</option>
+                    {!orderItem.fabricRequirement ? <option value="inventory-provides">Inventory Manager to provide</option> : null}
                   </select>
+
+                  {orderItem.fabricRequirement ? (
+                    <div className="fabric-requirement">
+                      <label className="os-field os-field-full">
+                        <span>Fabric details for the Inventory Manager <span style={{ color: '#d62828' }}>*</span></span>
+                        <textarea
+                          required
+                          aria-required="true"
+                          rows={3}
+                          value={orderItem.fabricRequirement.details || ''}
+                          onChange={(event) => updateItem(index, { fabricRequirement: { details: event.target.value } })}
+                          placeholder="The fabric, colour, weight, composition or any other requirement the Inventory Manager should match…"
+                          aria-label="Fabric details for the Inventory Manager"
+                        />
+                      </label>
+                      <small>Add reference photos under Style Images below — the Inventory Manager sees them.</small>
+                      <button type="button" onClick={() => updateItem(index, { fabricRequirement: null })}>Remove</button>
+                    </div>
+                  ) : null}
 
                   <span className="os-fabric-hint">
                     <Package size={11} />
                     {(orderItem.fabrics || []).length
                       ? `${orderItem.fabrics.length} fabric${orderItem.fabrics.length === 1 ? '' : 's'} on this garment`
-                      : 'Left to Production or the Inventory Officer'}
+                      : orderItem.fabricRequirement ? 'Inventory Manager to provide' : 'Left to Production or the Inventory Officer'}
                   </span>
                 </div>
                 {/* Measurements used to sit here, once per garment. They are
@@ -5658,6 +5778,14 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
       next.length ? `${item.item || 'Item'} assigned to ${next.join(', ')}` : 'Assignment removed');
   };
 
+  // A due date for one department's tailor, kept apart from the garment's date
+  // and from the other departments', so each tailor has a deadline of their own.
+  const setDepartmentDueDate = (index, departmentKey, value) => {
+    const item = allItems[index];
+    write('assignments', { items: [{ index, tailors: item.tailors || [], tailorDueDates: { ...(item.tailorDueDates || {}), [departmentKey]: value }, fabrics: item.fabrics || [] }] },
+      value ? 'Due date for that department saved' : 'That department now follows the garment\'s due date');
+  };
+
   const setDueDate = (index, value) => {
     const item = allItems[index];
     write('assignments', { items: [{ index, tailors: item.tailors || [], tailorDueDate: value, fabrics: item.fabrics || [] }] },
@@ -5686,19 +5814,21 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
           {/* The customer's delivery date is the shop's business; the tailor
               works to a date Production sets, normally earlier. Items on one
               order can be promised on different days, so each has its own. */}
+          {/* The tailor's due date is Production's own and is not held to the
+              customer's delivery date: it can fall before, on or after it. */}
           <label className="tailor-assign-due">
-            <span>Tailor&apos;s due date</span>
+            <span>Tailor&apos;s due date{(item.departments || []).length > 1 ? ' (all departments)' : ''}</span>
             <input
               type="date"
               value={item.tailorDueDate || ''}
-              max={item.delivery || job.delivery || undefined}
               disabled={saving || relatedSavePending || assignmentsLocked}
               onChange={(event) => setDueDate(index, event.target.value)}
             />
             <small>
               {(item.delivery || job.delivery)
-                ? `Customer's delivery date for this item: ${new Date(`${item.delivery || job.delivery}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — the tailor does not see it.`
+                ? `Customer's delivery date for this item: ${new Date(`${item.delivery || job.delivery}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — separate from this date, and the tailor does not see it.`
                 : 'The tailor does not see the customer\'s delivery date.'}
+              {(item.departments || []).length > 1 ? ' Each department below can have its own date.' : ''}
             </small>
           </label>
           <div className="tailor-assign-departments">
@@ -5729,6 +5859,19 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
                       </option>
                     ))}
                   </select>
+                  {(itemDepartments.length > 1) ? (
+                    <label className="tailor-assign-due tailor-department-due">
+                      <span>Due date for this department</span>
+                      <input
+                        type="date"
+                        value={item.tailorDueDates?.[departmentKey] || ''}
+                        disabled={saving || relatedSavePending || assignmentsLocked}
+                        onChange={(event) => setDepartmentDueDate(index, departmentKey, event.target.value)}
+                        aria-label={`Due date for ${department?.name || department?.label || DEPARTMENT_FIELDS[departmentKey]?.label || departmentKey}`}
+                      />
+                      <small>{item.tailorDueDates?.[departmentKey] ? 'This tailor works to this date.' : item.tailorDueDate ? 'Follows the garment\'s due date.' : 'No date set.'}</small>
+                    </label>
+                  ) : null}
                   {!eligibleTailors.length && tailorsStatus !== 'loading' && onReloadTailors ? (
                     <button type="button" onClick={onReloadTailors} style={{ marginTop: 6, padding: 0, border: 'none', background: 'none', color: '#c97b08', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
                       Refresh tailor list
@@ -5775,6 +5918,106 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
         </div>
         );
       })}
+    </div>
+  );
+}
+
+// Owner and Admin correcting fabric Inventory has already released: replace it
+// with another fabric or take it off the garment, whoever released it. Stock
+// goes back to where it was taken from and the allocation records follow; the
+// server does both together, so a replacement that cannot be fulfilled leaves
+// the original exactly as it was.
+function AllocatedFabricActions({ job, item, itemIndex, itemLabel, inventory, departments, onChanged, onNotify }) {
+  const [mode, setMode] = useState('idle');
+  const [busy, setBusy] = useState(false);
+  const [lines, setLines] = useState([]);
+  const itemDepartments = Array.isArray(item.departments) ? item.departments : [];
+  const allocations = Array.isArray(item.fabricAllocations) ? item.fabricAllocations : [];
+  const wording = (line) => `${toNumber(line.quantity)} ${line.unit || ''} of ${line.name}`.replace(/\s+/g, ' ');
+
+  const startChange = () => {
+    const previous = (item.fabrics || []).filter((entry) => entry.fabricId && !entry.clientSupplied);
+    setLines((previous.length ? previous : [{ fabricId: '', quantity: '' }]).map((entry) => ({
+      fabricId: entry.fabricId || '',
+      quantity: entry.quantity ?? '',
+      departmentKey: entry.departmentKey || itemDepartments[0] || '',
+    })));
+    setMode('change');
+  };
+  const setLine = (position, patch) => setLines((current) => current.map((line, index) => (index === position ? { ...line, ...patch } : line)));
+  const chosen = lines.filter((line) => line.fabricId);
+  const canSave = chosen.length > 0 && chosen.every((line) => Number(line.quantity) > 0)
+    && new Set(chosen.map((line) => line.fabricId)).size === chosen.length;
+
+  const send = async (path, body, success) => {
+    setBusy(true);
+    try {
+      const response = await api.post(path, { trackingToken: job.trackingToken, ...(itemIndex !== undefined ? { itemIndex, itemName: itemLabel } : {}), ...body });
+      const data = response.data?.data || {};
+      onChanged(data.orderSheet || {});
+      onNotify(success(data), 'success');
+      setMode('idle');
+    } catch (error) {
+      onNotify(error.response?.data?.message || 'The fabric could not be changed', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const tailor = (item.tailors || [])[0] || job.tailor;
+  return (
+    <div className="fabric-correction" style={{ display: 'grid', gap: 8, padding: '10px 12px', borderRadius: 8, background: '#faf7f3', border: '1px solid #eee5da' }}>
+      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#8a7a6a', fontWeight: 700 }}>Allocated fabric</div>
+      {allocations.length ? (
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: '#1a1611' }}>
+          {allocations.map((line) => <li key={`${line.fabricId}-${line.store}`}>{wording(line)}{line.store ? ` · from ${line.store === 'storage' ? 'Storage' : line.store}` : ''}</li>)}
+        </ul>
+      ) : <p style={{ margin: 0, fontSize: 13, color: '#5a4e42' }}>{item.fabric || 'Fabric confirmed'}</p>}
+
+      {mode === 'idle' ? (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" onClick={startChange} style={{ padding: '7px 14px', border: '1px solid #d8cbb8', borderRadius: 8, background: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Change fabric</button>
+          <button type="button" onClick={() => setMode('remove')} style={{ padding: '7px 14px', border: '1px solid #f3d5cc', borderRadius: 8, background: '#fff5f0', color: '#8a3520', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Remove fabric</button>
+        </div>
+      ) : null}
+
+      {mode === 'remove' ? (
+        <div role="alertdialog" aria-label="Remove allocated fabric" style={{ display: 'grid', gap: 8 }}>
+          <p style={{ margin: 0, fontSize: 13, color: '#8a3520' }}>
+            {allocations.length ? `${allocations.map(wording).join(', ')} will go back to stock. ` : ''}The garment will have no fabric chosen until one is picked again.
+          </p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" disabled={busy} onClick={() => send('/oms/fabrics/allocate/release', {}, (data) => `Fabric removed from ${itemLabel}${data.restored?.length ? `; ${data.restored.map(wording).join(', ')} returned to stock` : ''}`)} style={{ padding: '7px 14px', border: 'none', borderRadius: 8, background: '#8a3520', color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>{busy ? 'Removing…' : 'Confirm remove'}</button>
+            <button type="button" disabled={busy} onClick={() => setMode('idle')} style={{ padding: '7px 14px', border: '1px solid #d8cbb8', borderRadius: 8, background: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Cancel</button>
+          </div>
+        </div>
+      ) : null}
+
+      {mode === 'change' ? (
+        <div style={{ display: 'grid', gap: 8 }}>
+          <p style={{ margin: 0, fontSize: 12.5, color: '#5a4e42' }}>The fabric above goes back to stock and the fabric below is taken instead. If the new fabric is short, nothing changes.</p>
+          {lines.map((line, position) => (
+            <div key={position} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <select aria-label="Replacement fabric" value={line.fabricId} onChange={(event) => setLine(position, { fabricId: event.target.value })} style={{ flex: '1 1 220px', width: 'auto' }}>
+                <option value="">Select inventory fabric</option>
+                {inventory.map((fabric) => <option key={fabric.id} value={fabric.id}>{fabric.sku ? `${fabric.sku} · ` : ''}{fabric.name} ({toNumber(fabric.quantity)} {fabric.unit})</option>)}
+              </select>
+              <input type="number" min="0" step="0.01" aria-label="Quantity of replacement fabric" placeholder="Qty" value={line.quantity} onChange={(event) => setLine(position, { quantity: event.target.value })} style={{ width: 90 }} />
+              {itemDepartments.length > 1 ? (
+                <select aria-label="Department this fabric is for" value={line.departmentKey} onChange={(event) => setLine(position, { departmentKey: event.target.value })} style={{ width: 'auto' }}>
+                  {itemDepartments.map((key) => <option key={key} value={key}>{departmentConfig(departments, key)?.label || key}</option>)}
+                </select>
+              ) : null}
+              {lines.length > 1 ? <button type="button" aria-label="Remove this fabric line" onClick={() => setLines((current) => current.filter((_, index) => index !== position))} style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: 16 }}>×</button> : null}
+            </div>
+          ))}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" disabled={busy} onClick={() => setLines((current) => [...current, { fabricId: '', quantity: '', departmentKey: itemDepartments[0] || '' }])} style={{ padding: '7px 14px', border: '1px solid #d8cbb8', borderRadius: 8, background: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Add another fabric</button>
+            <button type="button" disabled={busy || !canSave} onClick={() => send('/oms/fabrics/allocate', { override: true, tailorName: tailor && tailor !== 'Unassigned' ? tailor : undefined, fabrics: chosen.map((line) => ({ fabricId: line.fabricId, quantity: Number(line.quantity), departmentKey: line.departmentKey || undefined })) }, (data) => `${(data.allocated || []).map(wording).join(', ')} allocated to ${itemLabel} instead`)} style={{ padding: '7px 14px', border: 'none', borderRadius: 8, background: '#1a1611', color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: busy || !canSave ? 'not-allowed' : 'pointer', opacity: busy || !canSave ? 0.6 : 1, fontFamily: 'inherit' }}>{busy ? 'Changing…' : 'Replace fabric'}</button>
+            <button type="button" disabled={busy} onClick={() => setMode('idle')} style={{ padding: '7px 14px', border: '1px solid #d8cbb8', borderRadius: 8, background: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Cancel</button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -5993,7 +6236,7 @@ function InventoryProductionView({ productionJobs = [], onNavigate }) {
                       </div>
                       {keys.length ? <div style={{ marginTop: 6, fontSize: 12, color: '#5a4e42' }}>Department: {keys.map(departmentName).join(', ')}</div> : null}
                       <div style={{ marginTop: 6, fontSize: 12, color: '#5a4e42' }}>
-                        Fabric: {lines.length ? lines.map((line) => (line.clientSupplied ? 'Client supplied' : `${line.name || 'Fabric'}${Number(line.quantity) > 0 ? ` — ${line.quantity} ${line.unit || ''}`.trimEnd() : ''}`)).join('; ') : (garment.fabric || openJob.fabric || 'Not selected yet')}
+                        Fabric: {lines.length ? lines.map((line) => (line.clientSupplied ? fabricEntryLabel(line) : `${line.name || 'Fabric'}${Number(line.quantity) > 0 ? ` — ${line.quantity} ${line.unit || ''}`.trimEnd() : ''}`)).join('; ') : (garment.fabric || openJob.fabric || 'Not selected yet')}
                       </div>
                       {(garment.designNotes || (index === 0 ? openJob.designNotes : '')) ? <div style={{ marginTop: 6, fontSize: 12, color: '#8a7a6a' }}>Notes: {garment.designNotes || openJob.designNotes}</div> : null}
                       <div style={{ marginTop: 10 }}>
@@ -6067,6 +6310,17 @@ function InventoryProductionView({ productionJobs = [], onNavigate }) {
   );
 }
 
+// The filters on the Production board. Awaiting Fabrics Allocation is the work
+// the Production Manager has to do for jobs that have not had every garment's
+// fabric allocated yet; finished jobs have nothing left to allocate.
+const AWAITING_FABRIC = 'Awaiting Fabrics Allocation';
+const PRODUCTION_FILTERS = ['All', 'Order Sheet Confirmed', 'Assigned', 'In Progress', 'Ready', AWAITING_FABRIC];
+const awaitingFabricAllocation = (job) => {
+  if (['Ready', 'Ready for Collection', 'Completed'].includes(job.status)) return false;
+  const garments = Array.isArray(job.items) && job.items.length ? job.items : [job];
+  return garments.some((item) => !item.fabricAllocated);
+};
+
 function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, currentRole, onOverrideHold, onApproveInvoice }) {
   const departments = useDepartments();
   const canOverrideHold = ['owner', 'admin'].includes(currentRole?.id);
@@ -6108,8 +6362,22 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
     setSearchParams({}, { replace: true });
   }, [requestedInvoice, productionJobs, blockedJobs, setSearchParams]);
 
+  // The sidebar shortcuts open this board already filtered (?filter=In Progress,
+  // Order Sheet Confirmed or Awaiting Fabrics Allocation). It also works when
+  // the board is already open, and the parameter is dropped once applied so the
+  // same shortcut can be used again.
+  const requestedFilter = searchParams.get('filter');
+  useEffect(() => {
+    if (!requestedFilter) return;
+    if (PRODUCTION_FILTERS.includes(requestedFilter)) {
+      setStatusFilter(requestedFilter);
+      setPage(1);
+    }
+    setSearchParams({}, { replace: true });
+  }, [requestedFilter, setSearchParams]);
+
   const filteredJobs = productionJobs.filter((job) => (
-    (statusFilter === 'All' ? true : job.status === statusFilter)
+    (statusFilter === 'All' ? true : statusFilter === AWAITING_FABRIC ? awaitingFabricAllocation(job) : job.status === statusFilter)
     && `${job.customer} ${job.invoiceNumber} ${job.item}`.toLowerCase().includes(query.toLowerCase())
   ));
   // Every job the company has ever raised, rendered in full — in both a
@@ -6120,7 +6388,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
   const jobPageCount = Math.max(1, Math.ceil(filteredJobs.length / JOBS_PAGE_SIZE));
   const currentJobPage = Math.min(page, jobPageCount);
   const visibleJobs = filteredJobs.slice((currentJobPage - 1) * JOBS_PAGE_SIZE, currentJobPage * JOBS_PAGE_SIZE);
-  const productionTabs = ['All', 'Order Sheet Confirmed', 'Assigned', 'In Progress', 'Ready'];
+  const productionTabs = PRODUCTION_FILTERS;
   const readyToAssign = productionJobs.filter((job) => job.status === 'Order Sheet Confirmed').length;
   const inProgress = productionJobs.filter((job) => ['Assigned', 'In Progress'].includes(job.status)).length;
   const readyForCollection = productionJobs.filter((job) => job.status === 'Ready').length;
@@ -6738,11 +7006,12 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
               {/* Status tabs */}
               <nav style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 0 }}>
                 {productionTabs.map((tab) => {
-                  const count = tab === 'All' ? productionJobs.length : productionJobs.filter((job) => job.status === tab).length;
+                  const count = tab === 'All' ? productionJobs.length : tab === AWAITING_FABRIC ? productionJobs.filter(awaitingFabricAllocation).length : productionJobs.filter((job) => job.status === tab).length;
                   const label = tab === 'Order Sheet Confirmed' ? 'Ready to Assign' : tab === 'Ready' ? 'Ready for Collection' : tab;
                   return (
                     <button
                       key={tab}
+                      aria-pressed={statusFilter === tab}
                       onClick={() => setStatusFilter(tab)}
                       style={{ padding: '7px 14px', borderRadius: 20, border: '1px solid', borderColor: statusFilter === tab ? '#1a1611' : '#ddd5c8', background: statusFilter === tab ? '#1a1611' : '#fff', color: statusFilter === tab ? '#fff' : '#5a4e42', fontSize: 12, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}
                     >
@@ -7043,6 +7312,12 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                         <div style={{ fontSize: 13, color: '#5a4e42' }}>{item.designNotes}</div>
                       </div>
                     ) : null}
+                    {fabricRequirementOf(item) ? (
+                      <div className="fabric-details-card">
+                        <strong>Fabric details from the Store Manager — Inventory Manager to provide:</strong>{' '}
+                        <span style={{ whiteSpace: 'pre-wrap' }}>{fabricRequirementOf(item)}</span>
+                      </div>
+                    ) : null}
                     {/* One loop now owns each department's details, fabric and
                         tailor. Keeping them inside the same card prevents an
                         allocation from looking as though it belongs to the
@@ -7062,6 +7337,24 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                         const values = item.departmentFields?.[departmentKey] || {};
                         return (
                           <div className="production-department-details">
+                            {/* Each department's own readiness, set by its tailor
+                                and by no one else. The order is not ready
+                                until it is confirmed below. */}
+                            {(() => {
+                              const departmentIsReady = Boolean(item.departmentReady?.[departmentKey]);
+                              const readyAt = item.departmentReadyAt?.[departmentKey];
+                              const readyBy = item.departmentReadyBy?.[departmentKey];
+                              return (
+                                <div className="department-status" style={{ marginBottom: 8 }}>
+                                  <div style={{ fontSize: 11, fontWeight: 700, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Status</div>
+                                  <div style={{ fontSize: 13, fontWeight: 700, marginTop: 3, color: departmentIsReady ? '#2a7d4f' : '#b0a090' }}>
+                                    {departmentIsReady
+                                      ? `Ready${readyBy ? ` · ${readyBy}` : ''}${readyAt ? ` · ${new Date(readyAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`
+                                      : 'Not ready yet'}
+                                  </div>
+                                </div>
+                              );
+                            })()}
                             {config?.fields?.length ? (
                               <div className="os-grid-3" style={{ marginBottom: 8 }}>
                                 {config.fields.map((field) => (
@@ -7131,6 +7424,24 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                         </div>
                       );
                     })() : null}
+
+                    {canOverrideHold && itemAllocated && !completedJob && jobModal.trackingToken ? (
+                      <AllocatedFabricActions
+                        job={jobModal}
+                        item={item}
+                        itemIndex={itemIndex}
+                        itemLabel={item.item || `Item ${index + 1}`}
+                        inventory={inventory}
+                        departments={departments}
+                        onNotify={notify}
+                        onChanged={(sheet) => {
+                          const changes = Object.fromEntries(['items', 'fabrics', 'fabricAllocated', 'fabricAllocations', 'fabric', 'fabricId', 'fabricUsage', 'fabricUnit']
+                            .filter((key) => sheet[key] !== undefined).map((key) => [key, sheet[key]]));
+                          setJobModal((current) => ({ ...current, ...changes }));
+                          onUpdateJob(jobModal.id, changes);
+                        }}
+                      />
+                    ) : null}
 
                     <div>
                       <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#8a7a6a', fontWeight: 700, marginBottom: 4 }}>Reference Images ({itemImages.length})</div>
@@ -7261,7 +7572,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                   onClick={() => setConfirmReady(jobModal)}
                   style={{ flex: 1, padding: '10px 14px', border: 'none', borderRadius: 8, background: jobModal.status === 'Ready' ? '#f0faf4' : jobModal.status === 'In Progress' ? '#1a1611' : '#e6e1d9', color: jobModal.status === 'Ready' ? '#2a7d4f' : jobModal.status === 'In Progress' ? '#fff' : '#a39a8c', fontSize: 13, fontWeight: 700, cursor: jobModal.status === 'In Progress' ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                 >
-                  {jobModal.status === 'Ready' ? <><CheckCircle size={14} /> Ready for Collection</> : 'Mark as Ready'}
+                  {jobModal.status === 'Ready' ? <><CheckCircle size={14} /> Ready for Collection</> : 'Mark Order as Ready'}
                 </button>
               </div>
             </div>
@@ -7292,10 +7603,16 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
         <div className="confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirm-ready-title">
           <div className="confirm-sheet">
             <i className="confirm-sheet-icon"><CheckCircle size={22} strokeWidth={1.8} /></i>
-            <h2 id="confirm-ready-title">Mark this job as ready?</h2>
+            <h2 id="confirm-ready-title">Mark this order as ready?</h2>
             <p>
               {confirmReady.customer}&apos;s {confirmReady.item || 'order'} ({confirmReady.invoiceNumber}) will be
               marked ready for collection, and the store will be notified to contact the customer.
+              {(() => {
+                const { total, ready } = departmentReadiness(confirmReady);
+                return total > ready
+                  ? ` Only ${ready} of ${total} departments have been marked ready by their tailors.`
+                  : '';
+              })()}
             </p>
             <footer>
               <button type="button" className="confirm-cancel" onClick={() => setConfirmReady(null)}>No, go back</button>
@@ -7314,7 +7631,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                   setConfirmReady(null);
                 }}
               >
-                Yes, mark ready
+                Yes, mark order as ready
               </button>
             </footer>
           </div>
@@ -8007,7 +8324,10 @@ function AccountsReportsDashboard({ report, from, to, setFrom, setTo, exportForm
   const tdStyle = { padding: '12px 14px', fontSize: 13, color: '#5a4e42', borderBottom: '1px solid #f3ede5' };
   const trHover = { onMouseEnter: (e) => { e.currentTarget.style.background = '#faf7f3'; }, onMouseLeave: (e) => { e.currentTarget.style.background = 'white'; } };
   const kpiCards = [
-    { label: 'Total Revenue', value: money.format(summary.totalInvoiced), detail: `${summary.invoiceCount} invoices`, color: '#c97b08', bg: '#fffbf0', icon: <TrendingUp size={17} strokeWidth={1.5} />, trending: true },
+    // Two different figures: what was invoiced in the period, whether or not
+    // it has been paid, and what customers actually paid in it.
+    { label: 'Total Revenue', value: money.format(summary.totalRevenue ?? 0), detail: 'Approved payments received, part or full', color: '#2a7d4f', bg: '#f0faf4', icon: <TrendingUp size={17} strokeWidth={1.5} />, trending: true },
+    { label: 'Total Invoice', value: money.format(summary.totalInvoiced), detail: `${summary.invoiceCount} invoices`, color: '#c97b08', bg: '#fffbf0', icon: <FileText size={17} strokeWidth={1.5} />, trending: true },
     { label: 'Paid Invoices', value: summary.fullyPaidCount, detail: money.format(paidTotal), color: '#2a7d4f', bg: '#f0faf4', icon: <CheckCircle size={17} strokeWidth={1.5} />, trending: true },
     { label: 'Pending Approval', value: pending.length, detail: money.format(pending.reduce((s, i) => s + toNumber(i.total), 0)), color: pending.length ? '#7a6030' : '#2a7d4f', bg: pending.length ? '#fffbf0' : '#f0faf4', icon: <Clock size={17} strokeWidth={1.5} />, trending: false },
     { label: 'Rejected / Flagged', value: flagged.length, detail: money.format(flagged.reduce((s, i) => s + toNumber(i.total), 0)), color: flagged.length ? '#8a3520' : '#2a7d4f', bg: flagged.length ? '#fff5f0' : '#f0faf4', icon: <AlertCircle size={17} strokeWidth={1.5} />, trending: false },
@@ -8424,7 +8744,7 @@ function AccountsReportsDashboard({ report, from, to, setFrom, setTo, exportForm
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
-                  {['Store', 'Invoices', 'Total Revenue', 'Trend'].map((h) => (
+                  {['Store', 'Invoices', 'Total Invoice', 'Trend'].map((h) => (
                     <th key={h} style={thStyle}>{h}</th>
                   ))}
                 </tr>
@@ -8709,9 +9029,10 @@ function ReportsView({ role }) {
       {report ? (
         <>
           {/* KPI Stats Row 1 */}
-          <div className="os-kpi-row" style={{ gap: 12 }}>
+          <div className="os-kpi-row os-kpi-row-five" style={{ gap: 12 }}>
             {[
-              { label: 'Total Invoiced', value: money.format(report.summary.totalInvoiced), detail: `${report.summary.invoiceCount} invoices`, color: '#c97b08', bg: '#fffbf0', icon: <FileText size={17} strokeWidth={1.5} /> },
+              { label: 'Total Revenue', value: money.format(report.summary.totalRevenue ?? 0), detail: 'Approved payments received, part or full', color: '#2a7d4f', bg: '#f0faf4', icon: <TrendingUp size={17} strokeWidth={1.5} /> },
+              { label: 'Total Invoice', value: money.format(report.summary.totalInvoiced), detail: `${report.summary.invoiceCount} invoices`, color: '#c97b08', bg: '#fffbf0', icon: <FileText size={17} strokeWidth={1.5} /> },
               { label: 'Customers', value: String(report.summary.customerCount), detail: 'Unique in period', color: '#4a6fa5', bg: '#f0f4ff', icon: <Users size={17} strokeWidth={1.5} /> },
               { label: 'Active Orders', value: String(report.summary.activeOrderCount), detail: `${report.summary.readyOrderCount} ready`, color: '#2a7d4f', bg: '#f0faf4', icon: <Package size={17} strokeWidth={1.5} /> },
               { label: 'Pending Approval', value: String(report.summary.pendingApprovalCount), detail: `${report.summary.approvedCount} approved`, color: report.summary.pendingApprovalCount ? '#8a3520' : '#2a7d4f', bg: report.summary.pendingApprovalCount ? '#fff5f0' : '#f0faf4', icon: <Clock size={17} strokeWidth={1.5} /> },
@@ -9111,11 +9432,11 @@ function NotificationBell({ role, currentRole, onOpen }) {
         .catch(() => {});
     };
     loadUnread();
-    const intervalId = window.setInterval(loadUnread, 20000);
+    const stopPolling = startVisiblePolling(loadUnread, 20000);
     window.addEventListener('oms-notifications-read', loadUnread);
     return () => {
       cancelled = true;
-      window.clearInterval(intervalId);
+      stopPolling();
       window.removeEventListener('oms-notifications-read', loadUnread);
     };
   }, [role, displayName]);
@@ -9229,11 +9550,14 @@ function CustomerTrackingPage({ token, productionJobs = [], sentInvoices = [] })
     };
 
     loadTracking();
-    const intervalId = window.setInterval(loadTracking, 5000);
+    // Every 30 seconds while the page is on screen is plenty for an order status
+    // that changes a few times in a week; every 5 seconds was a request each time
+    // for no visible gain.
+    const stopPolling = startVisiblePolling(loadTracking, 30000);
 
     return () => {
       cancelled = true;
-      window.clearInterval(intervalId);
+      stopPolling();
     };
   }, [token, productionJobs, sentInvoices]);
 
@@ -9499,7 +9823,7 @@ function renderView(activeView, role, viewProps = {}) {
   if (activeView === 'My Tasks') return <MyTasksPage currentRole={viewProps.currentRole} productionJobs={viewProps.productionJobs} onUpdateJob={viewProps.onUpdateJob} />;
   if (activeView === 'My Log') return <WeeklyLogPage currentRole={viewProps.currentRole} productionJobs={viewProps.productionJobs} />;
   if (activeView === 'Tailor List') return <TailorReportsPage mode="list" productionJobs={viewProps.productionJobs} />;
-  if (activeView === 'Tailor Target' && role === 'production_manager') return <TailorTargetPage />;
+  if (activeView === 'Tailor Target' && ['production_manager', 'owner', 'admin'].includes(role)) return <TailorTargetPage />;
   if (activeView === 'Tailor Performance') return <TailorReportsPage mode="performance" productionJobs={viewProps.productionJobs} />;
   if (activeView === 'Notifications') return <NotificationPanel role={role} currentRole={viewProps.currentRole} onNavigate={viewProps.onNavigate} />;
   return <Overview role={role} />;
@@ -9614,18 +9938,32 @@ function App() {
     let cancelled = false;
 
     // The customer list comes along so a job whose order sheet was raised
-    // before the customer was measured can still find their figures.
-    Promise.all([api.get('/oms/invoices/sent'), api.get('/oms/customers').catch(() => null)])
-      .then(([invoiceResponse, customerResponse]) => {
+    // before the customer was measured can still find their figures. It is only
+    // used to fill that gap, so the orders are put on screen as soon as they
+    // arrive and the jobs are drawn again once the customers have too, rather
+    // than the whole page waiting on the slower of the two.
+    let invoices = null;
+    let profiles = [];
+    const draw = () => {
+      if (cancelled || !invoices) return;
+      setProductionJobs(invoices.map((invoice) => productionJobFromInvoice(invoice, profiles)).filter(Boolean));
+    };
+    api.get('/oms/invoices/sent')
+      .then((invoiceResponse) => {
         if (cancelled) return;
-        const invoices = invoiceResponse.data?.data?.invoices || [];
-        const profiles = customerResponse?.data?.data?.customers || [];
+        invoices = invoiceResponse.data?.data?.invoices || [];
         setSentInvoices(invoices);
-        setProductionJobs(invoices.map((invoice) => productionJobFromInvoice(invoice, profiles)).filter(Boolean));
+        draw();
       })
       .catch(() => {
         // Keep the local cache visible if the API is unavailable.
       });
+    api.get('/oms/customers')
+      .then((customerResponse) => {
+        profiles = customerResponse?.data?.data?.customers || [];
+        draw();
+      })
+      .catch(() => {});
 
     return () => {
       cancelled = true;
@@ -9967,8 +10305,13 @@ function App() {
             </button>
             {shortcutsOpen ? (
               <div className="production-shortcuts-list" id="production-shortcuts-list">
-                {[['Active Jobs', Activity], ['Assign Tailor', Users], ['Fabric Allocation', Boxes], ['Production Notes', ClipboardList]].map(([label, Icon]) => (
-                  <button type="button" key={label} onClick={() => openView('Production')}>
+                {/* Each shortcut opens the Production board with its own filter on. */}
+                {[
+                  ['Active Jobs', Activity, 'In Progress'],
+                  ['Assign Tailor', Users, 'Order Sheet Confirmed'],
+                  ['Fabric Allocation', Boxes, AWAITING_FABRIC],
+                ].map(([label, Icon, filter]) => (
+                  <button type="button" key={label} onClick={() => openView('Production', { filter })}>
                     <Icon size={14} />{label}
                   </button>
                 ))}

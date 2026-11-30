@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle, Clock, BarChart2, TrendingUp, Calendar, ChevronLeft, ChevronRight, HelpCircle, Award } from 'lucide-react';
 import { Status } from '../../components/oms/Common';
 import { worksOnJob, LOG_PERIODS, periodWindow, todayIso } from '../../utils/oms';
+import { api } from '../../lib/api';
 import { MyTargetCard, TargetHistory, useMyTargetWeeks } from '../../components/oms/TailorTargets';
+import WeekLogDetails from '../../components/oms/WeekLogDetails';
 
 const SUMMARY_ITEMS = [
   { key: 'completed', icon: CheckCircle,  label: 'Jobs Completed',           tone: 'green'  },
@@ -27,10 +29,12 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
   const [period, setPeriod] = useState('week');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState(todayIso());
+  // The week (its Monday) whose individual jobs are open.
+  const [openWeek, setOpenWeek] = useState('');
 
   const tailorName = currentRole?.name?.split(' (')[0] || '';
   // The weeks as the server counts them, for the target card and the week's total.
-  const myWeeks = useMyTargetWeeks(Math.max(12, weeksBack + 1));
+  const myWeeks = useMyTargetWeeks(Math.max(12, weeksBack + 3));
   const targetWeek = myWeeks ? myWeeks[period === 'week' ? weeksBack : 0] : null;
   const now = new Date();
 
@@ -55,57 +59,66 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
     ? { start: monday, end: sunday }
     : periodWindow(period === 'custom' && !from ? 'month' : period, from, to);
 
-  const inWeek = (value) => {
-    if (!value || !range) return false;
-    const at = new Date(value);
-    return !Number.isNaN(at.valueOf()) && at >= range.start && at <= range.end;
-  };
+  // Every completed-job figure on this page (the count under the target, the
+  // list, the average and the on-time rate) is read from one place: the jobs the
+  // server counts as finished by this tailor in the period, dated by the day
+  // they were finished. The target card and the weekly chart are the server's
+  // own weekly counts by the same rule, so they cannot disagree with the list.
+  const mondayKey = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`;
+  const rangeStart = range ? range.start.toISOString() : '';
+  const rangeEnd = range ? range.end.toISOString() : '';
+  const [log, setLog] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    setLog(null);
+    const params = period === 'week' ? { week: mondayKey } : { from: rangeStart, to: rangeEnd };
+    api.get('/oms/tailor-targets/me/jobs', { params })
+      .then((response) => { if (!cancelled) setLog(response.data?.data?.jobs || []); })
+      .catch(() => { if (!cancelled) setLog([]); });
+    return () => { cancelled = true; };
+  }, [period, mondayKey, rangeStart, rangeEnd]);
 
-  // Finished work belongs to the week it was finished in; work still open is
-  // the tailor's current load whichever week is on screen.
-  const completedJobs = assignedJobs.filter((order) => order.status === 'Ready' && inWeek(order.updatedAt));
+  const completedJobs = log || [];
+  // Work still open is the tailor's current load whichever week is on screen.
   const activeJobs = assignedJobs.filter((order) => order.status !== 'Ready');
 
-  const averageDays = completedJobs.length
-    ? completedJobs.reduce((sum, job) => {
-        const start = new Date(job.assignedAt || job.updatedAt || now);
-        const end = new Date(job.updatedAt || now);
-        return sum + Math.max(1, Math.round((end - start) / 86400000));
-      }, 0) / completedJobs.length
-    : 0;
+  // When each job was finished and how long it took: from the order sheet being
+  // raised to the day it was finished.
+  const daysTaken = (job) => {
+    const started = new Date(job.startedOn || job.completedAt);
+    const finished = new Date(job.completedAt);
+    return Number.isNaN(started.valueOf()) || Number.isNaN(finished.valueOf()) ? null : Math.max(1, Math.round((finished - started) / 86400000));
+  };
+  const taken = completedJobs.map(daysTaken).filter((days) => days !== null);
+  const averageDays = taken.length ? taken.reduce((sum, days) => sum + days, 0) / taken.length : 0;
 
-  // On-time was hard-coded to 100% the moment anything was finished. It is now
-  // measured against the delivery date the order sheet carries; a job with no
-  // date on it is left out rather than counted as a success.
-  // Measured against the date Production gave the tailor, not the customer's
-  // delivery date, which is not the tailor's to be judged on.
-  const withDueDate = completedJobs.filter((job) => job.tailorDueDate);
-  const onTime = withDueDate.filter((job) => new Date(job.updatedAt) <= new Date(`${job.tailorDueDate}T23:59:59`));
+  // Measured against the date Production gave the tailor for their own
+  // department, not the customer's delivery date, which is not the tailor's to
+  // be judged on. A job with no date is left out rather than counted a success.
+  const finishedBy = (job) => {
+    const marked = job.items.flatMap((line) => Object.values(line.departmentReadyAt || {})).map((value) => new Date(value).getTime()).filter(Number.isFinite);
+    return marked.length ? new Date(Math.max(...marked)) : new Date(job.completedAt);
+  };
+  const withDueDate = completedJobs.filter((job) => job.dueDate);
+  const onTime = withDueDate.filter((job) => finishedBy(job) <= new Date(`${job.dueDate}T23:59:59`));
 
-  // The trend showed 5 and 7 jobs for the two weeks before this one whatever
-  // the tailor had actually done, and pinned a "Best" badge to the same box
-  // every time. Each week is now counted from the jobs themselves.
+  // The weeks around the one on screen, as the server counts them. A week that
+  // has not happened yet has no count to show, as opposed to none.
   const weekBuckets = [-2, -1, 0, 1, 2].map((offset) => {
     const start = new Date(monday);
     start.setDate(monday.getDate() + (offset * 7));
     const end = new Date(start);
     end.setDate(start.getDate() + 6);
     end.setHours(23, 59, 59, 999);
-    const jobs = assignedJobs.filter((job) => {
-      if (job.status !== 'Ready' || !job.updatedAt) return false;
-      const at = new Date(job.updatedAt);
-      return at >= start && at <= end;
-    }).length;
-    // A week that has not happened yet has no count to show, as opposed to none.
-    return { start, end, offset, jobs: start > now ? null : jobs };
+    const known = myWeeks ? myWeeks[weeksBack - offset] : null;
+    return { start, end, offset, jobs: start > now || !myWeeks || weeksBack - offset < 0 ? null : (known ? known.completed : 0) };
   });
   const bestWeek = Math.max(...weekBuckets.map((week) => week.jobs || 0));
 
   const summaryValues = {
-    // The week on screen reads the same count as the target card above it.
-    completed: period === 'week' && targetWeek ? targetWeek.completed : completedJobs.length,
+    completed: log === null ? '…' : completedJobs.length,
     progress:  activeJobs.length,
-    avg:       completedJobs.length ? `${averageDays.toFixed(1)} days` : '—',
+    avg:       taken.length ? `${averageDays.toFixed(1)} days` : '—',
     ontime:    withDueDate.length ? `${Math.round((onTime.length / withDueDate.length) * 100)}%` : '—',
   };
 
@@ -206,7 +219,7 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
 
       {/* Earlier weeks, each with the target that applied and how it came out. */}
       <div className="os-card">
-        <div className="os-card-body"><TargetHistory title="Previous weeks" /></div>
+        <div className="os-card-body"><TargetHistory title="Previous weeks" onOpenWeek={setOpenWeek} /></div>
       </div>
 
       {/* Completed Jobs Table */}
@@ -241,9 +254,9 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
               </thead>
               <tbody>
                 {completedJobs.map((order) => {
-                  const initials = order.customer.split(' ').map(p => p[0]).join('').slice(0, 2);
+                  const initials = String(order.customer || '').split(' ').map(p => p[0]).join('').slice(0, 2);
                   return (
-                    <tr key={order.id} style={{ borderBottom: '1px solid #f3ede5' }}
+                    <tr key={order.invoiceNumber} style={{ borderBottom: '1px solid #f3ede5' }}
                       onMouseEnter={e => e.currentTarget.style.background = '#faf7f3'}
                       onMouseLeave={e => e.currentTarget.style.background = ''}
                     >
@@ -260,9 +273,9 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
                       <td style={{ padding: '12px 14px', fontSize: 12, color: '#8a7a6a', fontFamily: 'monospace' }}>
                         {order.invoiceNumber || '—'}
                       </td>
-                      <td style={{ padding: '12px 14px', fontSize: 13, color: '#5a4e42' }}>{order.item}</td>
+                      <td style={{ padding: '12px 14px', fontSize: 13, color: '#5a4e42' }}>{order.items.map((line) => line.item).filter(Boolean).join(', ')}</td>
                       <td style={{ padding: '12px 14px', fontSize: 13, color: '#8a7a6a' }}>
-                        {new Date(order.updatedAt || now).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                        {new Date(order.completedAt || now).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                       </td>
                       <td style={{ padding: '12px 14px' }}><Status>Completed</Status></td>
                     </tr>
@@ -350,6 +363,8 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
         </div>
       </div>
 
+
+      {openWeek ? <WeekLogDetails weekStart={openWeek} onClose={() => setOpenWeek('')} /> : null}
     </div>
   );
 }

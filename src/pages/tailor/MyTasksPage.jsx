@@ -2,15 +2,16 @@ import { orderedMeasurementEntries } from '../../utils/measurements';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CheckSquare, Clock, User, Package, ArrowRight, Play, CheckCircle, ChevronDown, ChevronUp, Calendar, Ruler, Image, Scissors, Filter } from 'lucide-react';
-import { worksOnJob, useDepartments } from '../../utils/oms';
+import { worksOnJob, useDepartments, tailorFinishedAt, scoresForTailor, fabricEntryLabel, fabricRequirementOf, tailorDueDateOf, tailorDueDateFor } from '../../utils/oms';
 import { departmentConfig } from '../../config/departmentFields';
 import JobCommentThread from '../../components/oms/JobCommentThread';
 import Pagination from '../../components/oms/Pagination';
 
-// Marking a job Ready is the Production Manager's for now. The Mark Ready button
-// stays on the tailor's card, disabled, so it can be given back by setting this
-// to true (and TAILOR_MAY_MARK_READY on the server).
-const TAILOR_MAY_MARK_READY = false;
+// Mark Ready marks this tailor's own department as done, with the time it
+// happened. It never makes the order itself Ready: the Production Manager does
+// that, after looking at every department. Switched with TAILOR_MAY_MARK_READY
+// on the server as well.
+const TAILOR_MAY_MARK_READY = true;
 
 // Every garment on the order, not just the first — a card or a confirmation
 // that only ever named item 1 read like a one-item job even when there were
@@ -22,7 +23,7 @@ const itemsLabelFor = (order) => {
 };
 
 const fabricNamesOf = (list) => (Array.isArray(list) ? list : [])
-  .map((entry) => (entry?.clientSupplied ? (entry.privateSupplied ? 'Private supplied' : 'Client supplied') : entry?.name))
+  .map((entry) => (entry?.clientSupplied ? fabricEntryLabel(entry) : entry?.name))
   .filter(Boolean);
 
 // Production stores every department's choices in the item's fabrics array,
@@ -55,6 +56,48 @@ const imageFileName = (image, fallback) => {
   return `${base}.${extension}`;
 };
 
+// The date ranges a tailor can look at their tasks through. Weeks run Monday to
+// Sunday, like the weekly targets, and each range is the whole calendar period
+// (so work due later this week is in "This Week" today). `from`/`to` are the
+// inputs of the custom range; either may be left open.
+export const TASK_PERIODS = [
+  ['all', 'All dates'],
+  ['week', 'This Week'],
+  ['lastWeek', 'Last Week'],
+  ['month', 'This Month'],
+  ['year', 'This Year'],
+  ['custom', 'Custom Date Range'],
+];
+
+export const taskWindow = (period, from = '', to = '', now = new Date()) => {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const endOf = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
+  if (period === 'week' || period === 'lastWeek') {
+    const monday = new Date(day);
+    monday.setDate(day.getDate() - ((day.getDay() + 6) % 7) - (period === 'lastWeek' ? 7 : 0));
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    return { start: monday, end: endOf(sunday) };
+  }
+  if (period === 'month') return { start: new Date(day.getFullYear(), day.getMonth(), 1), end: endOf(new Date(day.getFullYear(), day.getMonth() + 1, 0)) };
+  if (period === 'year') return { start: new Date(day.getFullYear(), 0, 1), end: endOf(new Date(day.getFullYear(), 11, 31)) };
+  if (period === 'custom') {
+    const start = from ? new Date(`${from}T00:00:00`) : new Date(-8.64e15);
+    const end = to ? new Date(`${to}T23:59:59.999`) : new Date(8.64e15);
+    return { start, end };
+  }
+  return null;
+};
+
+// The day a task belongs to: the date Production set for this tailor to finish
+// it, or, for a task with none, the day it was last updated, so no task falls
+// out of every range.
+const taskDate = (value) => {
+  if (!value) return null;
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? new Date(`${value}T12:00:00`) : new Date(value);
+  return Number.isNaN(at.valueOf()) ? null : at;
+};
+
 const formatDue = (value) => new Date(`${value}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
 
 export default function MyTasksPage({ compact = false, currentRole, productionJobs = [], onUpdateJob }) {
@@ -79,6 +122,9 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
   ));
   const [expandedId, setExpandedId] = useState(null);
   const [filter, setFilter] = useState('All tasks');
+  const [period, setPeriod] = useState('all');
+  const [rangeFrom, setRangeFrom] = useState('');
+  const [rangeTo, setRangeTo] = useState('');
   const [viewingImage, setViewingImage] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [error, setError] = useState('');
@@ -143,14 +189,27 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
     ready:       { label: 'Ready',       bg: '#f0faf4', color: '#2a7d4f', border: '#a7f3d0' },
   };
 
-  const inQueue = allAssigned.filter(j => getStatus(j) === 'in_queue').length;
-  const inProgress = allAssigned.filter(j => getStatus(j) === 'in_progress').length;
-  const ready = allAssigned.filter(j => getStatus(j) === 'ready').length;
+  // The date range narrows the tasks first; the figures above the list and the
+  // status filter then work on what is left. The overview's compact card is
+  // never narrowed.
+  const range = compact ? null : taskWindow(period, rangeFrom, rangeTo);
+  // The date Production gave this tailor, for the departments they are on.
+  const dueDateOf = (order) => tailorDueDateOf(order, tailorName, tailorDepartments);
+  const inPeriod = range
+    ? allAssigned.filter((order) => {
+      const at = taskDate(dueDateOf(order)) || taskDate(order.updatedAt);
+      return at && at >= range.start && at <= range.end;
+    })
+    : allAssigned;
+
+  const inQueue = inPeriod.filter(j => getStatus(j) === 'in_queue').length;
+  const inProgress = inPeriod.filter(j => getStatus(j) === 'in_progress').length;
+  const ready = inPeriod.filter(j => getStatus(j) === 'ready').length;
 
   const FILTER_STATUS = { 'In Queue': 'in_queue', 'In Progress': 'in_progress', Ready: 'ready' };
   const assignedJobs = filter === 'All tasks'
-    ? allAssigned
-    : allAssigned.filter((order) => getStatus(order) === FILTER_STATUS[filter]);
+    ? inPeriod
+    : inPeriod.filter((order) => getStatus(order) === FILTER_STATUS[filter]);
 
   // Every job ever assigned to this tailor stays in the list forever — there
   // is no archive — so rendering every one of them, each an expandable card
@@ -176,10 +235,26 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
         </div>
         <label className="os-field tailor-filter">
           <Filter size={13} strokeWidth={1.8} />
-          <select value={filter} onChange={(event) => setFilter(event.target.value)} aria-label="Filter tasks">
+          <select value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1); }} aria-label="Filter tasks">
             {['All tasks', 'In Queue', 'In Progress', 'Ready'].map((option) => <option key={option}>{option}</option>)}
           </select>
         </label>
+        {!compact ? (
+          <div className="tailor-date-filter">
+            <label className="os-field tailor-filter">
+              <Calendar size={13} strokeWidth={1.8} />
+              <select value={period} onChange={(event) => { setPeriod(event.target.value); setPage(1); }} aria-label="Filter by date">
+                {TASK_PERIODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            {period === 'custom' ? (
+              <div className="tailor-date-range">
+                <label className="os-field"><span>From</span><input type="date" value={rangeFrom} max={rangeTo || undefined} onChange={(event) => { setRangeFrom(event.target.value); setPage(1); }} aria-label="From date" /></label>
+                <label className="os-field"><span>To</span><input type="date" value={rangeTo} min={rangeFrom || undefined} onChange={(event) => { setRangeTo(event.target.value); setPage(1); }} aria-label="To date" /></label>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {/* KPI Row */}
@@ -208,18 +283,38 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
           const status = getStatus(order);
           const isExpanded = expandedId === order.id;
           const canStart = status === 'in_queue';
-          // Marking a job Ready is the Production Manager's for now. The button
-          // stays so it can be switched back on by flipping TAILOR_MAY_MARK_READY.
+          // Available once work has started, and until this tailor's own
+          // department has been marked.
           const canReady = TAILOR_MAY_MARK_READY && status === 'in_progress';
           const { label, bg, color, border } = statusConfig[status];
           const initials = order.customer.split(' ').map(p => p[0]).join('').slice(0, 2);
           const styleImages = Array.isArray(order.styleImages) ? order.styleImages : [];
           const scopedItems = order.items?.length ? order.items.filter(itemBelongsToTailor) : [];
           const itemsLabel = scopedItems.length ? itemsLabelFor({ ...order, items: scopedItems }) : itemsLabelFor(order);
-          const scopedDueDate = scopedItems.map((item) => item.tailorDueDate).filter(Boolean).sort()[0] || order.tailorDueDate;
-          const fabricLabelFor = (item) => [...new Set(tailorDepartments
-            .map((department) => itemFabricLabelFor(item, order, department))
-            .filter(Boolean))].join(', ') || itemFabricLabelFor(item, order, tailorDepartment);
+          const scopedDueDate = dueDateOf(order);
+          // On time or late: when this tailor marked their own department ready,
+          // against the date Production gave them. The order being Ready is a
+          // different thing (the Production Manager's), and it is what makes the
+          // score appear, once someone has given one.
+          const finishedAt = tailorFinishedAt(order, tailorName, tailorDepartments);
+          const orderReady = ['Ready', 'Ready for Collection'].includes(order.status);
+          const myScores = scoresForTailor(order, tailorName);
+          const performance = {
+            timing: finishedAt && scopedDueDate ? {
+              late: finishedAt > new Date(`${scopedDueDate}T23:59:59`),
+              at: finishedAt.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+              detail: `Due ${formatDue(scopedDueDate)}`,
+            } : null,
+            score: orderReady ? (myScores.length ? Number((myScores.reduce((sum, value) => sum + value, 0) / myScores.length).toFixed(1)) : null) : undefined,
+          };
+          const fabricLabelFor = (item) => {
+            const chosen = [...new Set(tailorDepartments
+              .map((department) => itemFabricLabelFor(item, order, department))
+              .filter(Boolean))].join(', ') || itemFabricLabelFor(item, order, tailorDepartment);
+            // What the store asked the Inventory Manager to provide, in its words.
+            const requirement = fabricRequirementOf(item);
+            return [chosen, requirement ? `Inventory Manager to provide — ${requirement}` : ''].filter(Boolean).join(' · ');
+          };
           const orderFabricLabel = [...new Set((scopedItems.length ? scopedItems : [order])
             .map(fabricLabelFor).filter(Boolean))].join(', ');
 
@@ -264,6 +359,20 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                         : 'Ask your production manager'}
                     </span>
                   </div>
+                  {performance.timing || performance.score !== undefined ? (
+                    <div className="task-performance">
+                      {performance.timing ? (
+                        <span className={`task-chip ${performance.timing.late ? 'is-late' : 'is-on-time'}`} title={performance.timing.detail}>
+                          {performance.timing.late ? 'Late' : 'On Time'} · marked ready {performance.timing.at}
+                        </span>
+                      ) : null}
+                      {performance.score !== undefined ? (
+                        <span className={`task-chip ${performance.score === null ? 'is-pending' : 'is-score'}`}>
+                          {performance.score === null ? 'Not scored yet' : `Score ${performance.score} / 10`}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
 
                 <span className="tailor-my-task-status" style={{
@@ -382,7 +491,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                         {detailItems.length > 1 ? (
                           <h4 style={{ margin: '0 0 8px', fontSize: 12, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                             Item {itemIndex + 1}: {item.item || 'Unnamed item'}
-                            {item.tailorDueDate ? <span style={{ marginLeft: 10, textTransform: 'none', letterSpacing: 0, color: '#a76900' }}>Due {formatDue(item.tailorDueDate)}</span> : null}
+                            {tailorDueDateFor(item, (item.departments || []).filter((department) => tailorDepartments.includes(department))) ? <span style={{ marginLeft: 10, textTransform: 'none', letterSpacing: 0, color: '#a76900' }}>Due {formatDue(tailorDueDateFor(item, (item.departments || []).filter((department) => tailorDepartments.includes(department))))}</span> : null}
                           </h4>
                         ) : null}
                         <div className="tailor-task-detail-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
@@ -581,7 +690,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                 <button
                   type="button"
                   disabled={!canReady}
-                  title={!TAILOR_MAY_MARK_READY ? 'Only the Production Manager can mark a job as Ready' : undefined}
+                  title={status === 'ready' ? 'Your department is marked ready' : status === 'in_queue' ? 'Start work first' : 'Mark your department as ready'}
                   onClick={() => canReady && openConfirm({ jobId: order.id, action: 'ready', order })}
                   style={{
                     flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
@@ -604,7 +713,9 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
           }}>
             <CheckSquare size={36} strokeWidth={1.5} style={{ color: '#ddd5c8', marginBottom: 12 }} />
             <p style={{ margin: 0, fontSize: 14, color: '#8a7a6a' }}>
-              Assigned jobs will appear here once Production Manager assigns a tailor.
+              {allAssigned.length
+                ? 'No tasks match these filters.'
+                : 'Assigned jobs will appear here once Production Manager assigns a tailor.'}
             </p>
           </div>
         )}
@@ -656,12 +767,12 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                 : <CheckCircle size={22} style={{ color: '#2a7d4f' }} />}
             </div>
             <h3 style={{ margin: '0 0 10px', fontSize: 18, color: '#1a1611' }}>
-              {confirm.action === 'start' ? 'Start Work?' : 'Mark as Ready?'}
+              {confirm.action === 'start' ? 'Start Work?' : 'Mark your department as ready?'}
             </h3>
             <p style={{ margin: '0 0 24px', fontSize: 14, color: '#5a4e42', lineHeight: 1.5 }}>
               {confirm.action === 'start'
                 ? `Are you ready to start working on ${confirm.order.customer}'s ${itemsLabelFor(confirm.order)}?`
-                : `Confirm that ${confirm.order.customer}'s ${itemsLabelFor(confirm.order)} is completed and ready for collection?`}
+                : `Confirm that your work on ${confirm.order.customer}'s ${itemsLabelFor(confirm.order)} is complete? This marks your department as ready. The Production Manager confirms when the whole order is ready.`}
             </p>
             {error ? (
               <p style={{ margin: '-12px 0 20px', fontSize: 13, color: '#8a3520', background: '#fff5f0', border: '1px solid #f0c8b8', borderRadius: 8, padding: '8px 12px', textAlign: 'left' }}>
