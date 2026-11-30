@@ -36,6 +36,12 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
   const [messageType, setMessageType] = useState('success');
   const [activeTab, setActiveTab] = useState('All');
   const [processing, setProcessing] = useState(null);
+  // Select Multiple: tick the pending requests to approve or reject together.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState([]);
+  // What is waiting for a yes: the decision and the requests it would apply to.
+  // Nothing is sent until it is confirmed.
+  const [confirming, setConfirming] = useState(null);
 
   const load = () => {
     setLoading(true);
@@ -54,22 +60,43 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
 
   useEffect(load, []);
 
-  const review = async (request, decision) => {
-    setProcessing(request.id + decision);
+  const isPending = (request) => request.status === 'Pending Owner Approval';
+
+  // Only requests still waiting for a decision can be selected, so a selection
+  // never holds one that was reviewed since it was ticked.
+  useEffect(() => {
+    setSelected((current) => current.filter((id) => requests.some((request) => request.id === id && isPending(request))));
+  }, [requests]);
+
+  const ask = (list, decision) => setConfirming({ requests: list, decision });
+
+  // Each request is reviewed on its own, exactly as a single one always was, so
+  // one that cannot be processed does not stop the rest; what happened to each
+  // is reported at the end.
+  const confirmReview = async () => {
+    if (!confirming) return;
+    const { requests: list, decision } = confirming;
+    setConfirming(null);
+    setProcessing('batch');
     setMessage('');
-    try {
-      await api.patch(`/oms/inventory-edit-requests/${request.id}/review`, {
-        decision,
-      });
-      setMessageType('success');
-      setMessage(`Request ${decision.toLowerCase()} successfully.`);
-      load();
-    } catch (error) {
-      setMessageType('error');
-      setMessage(error.response?.data?.message || 'Unable to process request. Please try again.');
-    } finally {
-      setProcessing(null);
+    let done = 0;
+    const failures = [];
+    for (const request of list) {
+      try {
+        await api.patch(`/oms/inventory-edit-requests/${request.id}/review`, { decision });
+        done += 1;
+      } catch (error) {
+        failures.push(`${request.fabric?.name || 'Inventory item'}: ${error.response?.data?.message || 'could not be processed'}`);
+      }
     }
+    const word = decision.toLowerCase();
+    setMessageType(failures.length ? 'error' : 'success');
+    setMessage(list.length === 1 && !failures.length
+      ? `Request ${word} successfully.`
+      : `${done} of ${list.length} request${list.length === 1 ? '' : 's'} ${word}.${failures.length ? ` ${failures.join(' ')}` : ''}`);
+    setSelected([]);
+    setProcessing(null);
+    load();
   };
 
   const filtered = requests.filter((r) => {
@@ -217,6 +244,35 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
           })}
         </div>
 
+        {pending > 0 ? (
+          <div className="approvals-bulk-bar">
+            <label>
+              <input
+                type="checkbox"
+                checked={selecting}
+                onChange={(event) => { setSelecting(event.target.checked); if (!event.target.checked) setSelected([]); }}
+              />
+              Select Multiple
+            </label>
+            {selecting ? (
+              <>
+                <button
+                  type="button"
+                  className="approvals-bulk-approve"
+                  disabled={!selected.length || !!processing}
+                  onClick={() => ask(requests.filter((request) => selected.includes(request.id)), 'Approved')}
+                >Approve Selected{selected.length ? ` (${selected.length})` : ''}</button>
+                <button
+                  type="button"
+                  className="approvals-bulk-reject"
+                  disabled={!selected.length || !!processing}
+                  onClick={() => ask(requests.filter((request) => selected.includes(request.id)), 'Rejected')}
+                >Reject Selected{selected.length ? ` (${selected.length})` : ''}</button>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+
         {loading ? (
           <div style={{ padding: '48px 24px', textAlign: 'center', color: '#8a7a6a' }}>
             <div style={{
@@ -240,12 +296,12 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr>
-                    {['Item', 'Requested By', 'Proposed Changes', 'Reason', 'Status', 'Submitted', 'Actions'].map((h) => (
+                    {[...(selecting ? ['Select'] : []), 'Item', 'Requested By', 'Proposed Changes', 'Reason', 'Status', 'Submitted', 'Actions'].map((h) => (
                       <th key={h} style={{
                         textAlign: 'left', padding: '11px 14px', fontSize: 11,
                         color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.08em',
                         background: '#faf7f3', borderBottom: '1px solid #eee5da',
-                      }}>{h}</th>
+                      }}>{h === 'Select' ? <span className="visually-hidden">Select</span> : h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -260,6 +316,19 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
                       onMouseEnter={e => e.currentTarget.style.background = '#faf7f3'}
                       onMouseLeave={e => e.currentTarget.style.background = request.status === 'Pending Owner Approval' ? '#fffdf8' : ''}
                     >
+                      {selecting ? (
+                        <td style={{ padding: '12px 14px', width: 36 }}>
+                          {/* Only a request still awaiting a decision can be ticked. */}
+                          {isPending(request) ? (
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${request.fabric?.name || 'inventory item'}`}
+                              checked={selected.includes(request.id)}
+                              onChange={(event) => setSelected((current) => (event.target.checked ? [...current, request.id] : current.filter((id) => id !== request.id)))}
+                            />
+                          ) : null}
+                        </td>
+                      ) : null}
                       <td style={{ padding: '12px 14px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <span style={{
@@ -298,11 +367,11 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
                                 background: '#f0faf4', color: '#2a7d4f', border: '1px solid #a7f3d0',
                                 borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: !!processing ? 'not-allowed' : 'pointer',
                               }}
-                              onClick={() => review(request, 'Approved')}
+                              onClick={() => ask([request], 'Approved')}
                               disabled={!!processing}
                             >
                               <CheckCircle size={12} />
-                              {processing === request.id + 'Approved' ? 'Approving…' : 'Approve'}
+                              Approve
                             </button>
                             <button
                               style={{
@@ -310,11 +379,11 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
                                 background: '#fff5f0', color: '#8a3520', border: '1px solid #f3c5b5',
                                 borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: !!processing ? 'not-allowed' : 'pointer',
                               }}
-                              onClick={() => review(request, 'Rejected')}
+                              onClick={() => ask([request], 'Rejected')}
                               disabled={!!processing}
                             >
                               <XCircle size={12} />
-                              {processing === request.id + 'Rejected' ? 'Rejecting…' : 'Reject'}
+                              Reject
                             </button>
                           </div>
                         ) : (
@@ -350,6 +419,14 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
                       }}>
                         <Package size={14} style={{ color: '#c97b08' }} />
                       </span>
+                      {selecting && isPending(request) ? (
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${request.fabric?.name || 'inventory item'}`}
+                          checked={selected.includes(request.id)}
+                          onChange={(event) => setSelected((current) => (event.target.checked ? [...current, request.id] : current.filter((id) => id !== request.id)))}
+                        />
+                      ) : null}
                       <strong style={{ fontSize: 14, color: '#1a1611' }}>{request.fabric?.name || 'Inventory Item'}</strong>
                     </div>
                     <Status>{request.status}</Status>
@@ -372,7 +449,7 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
                             background: '#f0faf4', color: '#2a7d4f', border: '1px solid #a7f3d0',
                             borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer',
                           }}
-                          onClick={() => review(request, 'Approved')}
+                          onClick={() => ask([request], 'Approved')}
                           disabled={!!processing}
                         >
                           <CheckCircle size={12} /> Approve
@@ -383,7 +460,7 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
                             background: '#fff5f0', color: '#8a3520', border: '1px solid #f3c5b5',
                             borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer',
                           }}
-                          onClick={() => review(request, 'Rejected')}
+                          onClick={() => ask([request], 'Rejected')}
                           disabled={!!processing}
                         >
                           <XCircle size={12} /> Reject
@@ -401,6 +478,31 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
           </>
         )}
       </div>
+
+      {confirming ? (() => {
+        const count = confirming.requests.length;
+        const approving = confirming.decision === 'Approved';
+        const verb = approving ? 'Approve' : 'Reject';
+        const names = confirming.requests.map((request) => request.fabric?.name || 'Inventory item');
+        return (
+          <div className="approvals-confirm-backdrop" onClick={() => setConfirming(null)}>
+            <div role="alertdialog" aria-modal="true" aria-label={count === 1 ? `${verb} this request?` : `${verb} ${count} requests?`} className="approvals-confirm" onClick={(event) => event.stopPropagation()}>
+              <h3>{count === 1 ? `${verb} this request?` : `${verb} ${count} requests?`}</h3>
+              <p>
+                {count === 1
+                  ? `${approving ? 'Approving' : 'Rejecting'} the change to ${names[0]}.`
+                  : `You are ${approving ? 'approving' : 'rejecting'} ${count} inventory requests together.`}
+                {approving ? ' The changes are applied to stock straight away.' : ' Nothing changes in stock.'}
+              </p>
+              {count > 1 ? <ul>{names.map((name, index) => <li key={`${name}-${index}`}>{name}</li>)}</ul> : null}
+              <div>
+                <button type="button" className={approving ? 'approvals-bulk-approve' : 'approvals-bulk-reject'} onClick={confirmReview}>{count === 1 ? verb : `${verb} ${count}`}</button>
+                <button type="button" onClick={() => setConfirming(null)}>Cancel</button>
+              </div>
+            </div>
+          </div>
+        );
+      })() : null}
     </div>
   );
 }
