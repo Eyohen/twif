@@ -55,3 +55,15 @@ Feature: Shopify orders: details, filters and figures
     Then the page should list that order
     When I choose the period "Yesterday"
     Then the page should not list that order
+
+  Scenario: An order shows which store it came from
+    Given a stand-in Shopify store is running and the API is set up to use it
+    When Shopify sends a paid point-of-sale order from the Lekki location
+    Then opening it should show the store as "Lekki Store" and "Point of Sale"
+    When Shopify sends a paid order with 1 of "Web Shirt" for a customer
+    Then opening it should show the store as "Online Store" only
+
+  Scenario: The page opens on today's orders
+    Given I am signed in as the Owner
+    When I open the Shopify Orders page
+    Then the period should read "Today"

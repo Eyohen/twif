@@ -68,6 +68,13 @@ function OrderDetails({ orderId, onClose }) {
               <Pill value={order.fulfillmentStatus} kind="fulfilment" />
             </div>
 
+            {order.store && (order.store.channel || order.store.location) ? (
+              <section>
+                <h4>Store</h4>
+                <p>{[order.store.location, order.store.channel].filter(Boolean).join(' · ')}</p>
+              </section>
+            ) : null}
+
             <section>
               <h4>Customer</h4>
               <p>{order.customer?.fullName || details?.customerName || 'Unknown'}</p>
@@ -126,7 +133,7 @@ function OrderDetails({ orderId, onClose }) {
 }
 
 export default function ShopifyOrdersPage() {
-  const [period, setPeriod] = useState('month');
+  const [period, setPeriod] = useState('today');
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [search, setSearch] = useState('');
   const [payment, setPayment] = useState('');

@@ -34,6 +34,7 @@ When('Shopify sends a paid order with {int} of {string} for a customer', async f
     subtotal_price: String(quantity * 10000),
     currency: 'NGN',
     financial_status: 'paid',
+    source_name: 'web',
     fulfillment_status: null,
     created_at: new Date().toISOString(),
     customer: { id: id + 1, first_name: first, last_name: rest.join(' '), email: `orders${this.local}@twif.test`, phone: `+234${this.local.slice(1)}` },
@@ -109,4 +110,34 @@ When('I choose the period {string}', async function (label) {
 Then('the page should not list that order', async function () {
   await expect(this.page.locator('.shopify-orders-table tbody tr', { hasText: this.orderNumber })).toHaveCount(0, { timeout: 15000 });
   await expect(this.page.getByText('No orders match these filters.')).toBeVisible({ timeout: 15000 });
+});
+
+When('Shopify sends a paid point-of-sale order from the Lekki location', async function () {
+  const id = 330000000 + Math.floor(Math.random() * 9000000);
+  this.shopifyOrderId = id;
+  this.orderNumber = `#POS${id}`;
+  this.local = `0803${seven()}`;
+  this.customerName = `Pos Buyer ${this.local}`;
+  const status = await webhook('orders', {
+    id, name: this.orderNumber, total_price: '25000', subtotal_price: '25000', currency: 'NGN', financial_status: 'paid',
+    created_at: new Date().toISOString(), source_name: 'pos', location_id: 5550001,
+    customer: { id: id + 1, first_name: 'Pos', last_name: `Buyer ${this.local}`, email: `pos${this.local}@twif.test`, phone: `+234${this.local.slice(1)}` },
+    line_items: [{ title: 'Counter Shirt', quantity: 1, price: '25000.00' }],
+  });
+  expect(status).toBe(200);
+});
+const openedStore = async (world) => {
+  const found = await findOrder(world);
+  const { order } = await asOwner(world, `/oms/shopify/orders/${found.id}`);
+  return order.store;
+};
+Then('opening it should show the store as {string} and {string}', async function (location, channel) {
+  expect(await openedStore(this)).toEqual({ location, channel });
+});
+Then('opening it should show the store as {string} only', async function (channel) {
+  expect(await openedStore(this)).toEqual({ location: '', channel });
+});
+Then('the period should read {string}', async function (label) {
+  await expect(this.page.getByLabel('Period', { exact: true })).toHaveValue('today');
+  await expect(this.page.getByLabel('Period', { exact: true }).locator('option:checked')).toHaveText(label);
 });

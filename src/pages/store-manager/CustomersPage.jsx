@@ -16,11 +16,22 @@ const KPI_COUNT = 4;
 
 const SORT_OPTIONS = ['Newest first', 'Oldest first', 'Name (A–Z)', 'Name (Z–A)'];
 
+// Where a customer exists: RTW is this platform, Shopify is the online store, and
+// someone in both (matched by phone or email) reads RTW/Bespoke.
+const SOURCE_LABELS = { rtw: 'RTW', shopify: 'Shopify', both: 'RTW/Bespoke' };
+const SOURCE_COLOURS = { rtw: ['#f3ede5', '#5a4e42'], shopify: ['#e3f1e8', '#2a7d4f'], both: ['#e8eef8', '#2f4f8a'] };
+function SourceBadge({ source }) {
+  const key = SOURCE_LABELS[source] ? source : 'rtw';
+  const [background, color] = SOURCE_COLOURS[key];
+  return <span style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap', background, color }}>{SOURCE_LABELS[key]}</span>;
+}
+
 export default function StoreManagerCustomersPage({ sentInvoices = [], onNavigate, currentRole }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState('');
   const [segment, setSegment] = useState(searchParams.get('filter') || 'All Customers');
+  const [sourceFilter, setSourceFilter] = useState('All sources');
   const [sortOrder, setSortOrder] = useState('Newest first');
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [editingCustomer, setEditingCustomer] = useState(null);
@@ -126,9 +137,10 @@ export default function StoreManagerCustomersPage({ sentInvoices = [], onNavigat
         || (segment === 'New' && Number(customer.totalOrders) <= 1)
         || (segment === 'Measurements Saved' && customer.measurementsAdded)
         || (segment === 'No Measurements' && !customer.measurementsAdded);
-      return matchesSearch && matchesSegment;
+      const matchesSource = sourceFilter === 'All sources' || SOURCE_LABELS[customer.source || 'rtw'] === sourceFilter;
+      return matchesSearch && matchesSegment && matchesSource;
     }).sort(comparators[sortOrder] || comparators['Newest first']);
-  }, [customers, search, segment, sortOrder]);
+  }, [customers, search, segment, sortOrder, sourceFilter]);
 
   if (editingCustomer) {
     return <EditCustomerPage
@@ -271,6 +283,11 @@ export default function StoreManagerCustomersPage({ sentInvoices = [], onNavigat
                 ))}
               </select>
             </label>
+            <label className="os-field" style={{ minWidth: 150 }}>
+              <select value={sourceFilter} onChange={(event) => { setSourceFilter(event.target.value); setPage(1); }} aria-label="Filter by source">
+                {['All sources', ...Object.values(SOURCE_LABELS)].map((item) => <option key={item}>{item}</option>)}
+              </select>
+            </label>
             <label className="os-field" style={{ minWidth: 170 }}>
               <select value={sortOrder} onChange={(event) => setSortOrder(event.target.value)} aria-label="Sort customers">
                 {SORT_OPTIONS.map((item) => <option key={item} value={item}>{`Sort: ${item}`}</option>)}
@@ -316,7 +333,7 @@ export default function StoreManagerCustomersPage({ sentInvoices = [], onNavigat
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: '#faf7f3' }}>
-                  {['Customer', 'Phone', 'Status', 'Last Activity', 'Measurements', 'Store', 'Actions'].map((col) => (
+                  {['Customer', 'Phone', 'Source', 'Status', 'Last Activity', 'Measurements', 'Store', 'Actions'].map((col) => (
                     <th key={col} style={{ padding: '11px 14px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>{col}</th>
                   ))}
                 </tr>
@@ -347,6 +364,7 @@ export default function StoreManagerCustomersPage({ sentInvoices = [], onNavigat
                         </div>
                       </td>
                       <td style={{ padding: '12px 14px', fontSize: 13, color: '#5a4e42' }}>{customer.phone || '—'}</td>
+                      <td style={{ padding: '12px 14px' }}><SourceBadge source={customer.source} /></td>
                       <td style={{ padding: '12px 14px' }}>
                         {customer.status
                           ? <Status>{customer.status}</Status>
@@ -438,6 +456,10 @@ export default function StoreManagerCustomersPage({ sentInvoices = [], onNavigat
                     </span>
                   </div>
                   <div style={{ borderTop: '1px solid #f3ede5', display: 'grid', gridTemplateColumns: '1fr 1fr', padding: '10px 16px', gap: 8 }}>
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Source</div>
+                      <div style={{ marginTop: 2 }}><SourceBadge source={customer.source} /></div>
+                    </div>
                     <div>
                       <div style={{ fontSize: 11, fontWeight: 700, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Last Activity</div>
                       <div style={{ fontSize: 12, color: '#1a1611', marginTop: 2 }}>

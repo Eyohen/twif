@@ -42,6 +42,7 @@ const startStandIn = () => new Promise((resolve) => {
         return json(200, { customers: list.slice(0, 3) }, { link: `<http://localhost:${PORT}/admin/api/2025-10/customers.json?page_info=page2&limit=250>; rel="next"` });
       }
       if (url.pathname.endsWith('/orders.json')) return json(200, { orders: orders(stand.stamp) });
+      if (url.pathname.endsWith('/locations.json')) return json(200, { locations: [{ id: 5550001, name: 'Lekki Store' }] });
       return json(404, { errors: 'Not Found' });
     });
   }).listen(PORT, () => {
