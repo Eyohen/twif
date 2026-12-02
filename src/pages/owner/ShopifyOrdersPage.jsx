@@ -12,6 +12,8 @@ const today = () => lagosDay(new Date());
 const daysAgo = (days) => lagosDay(new Date(Date.now() - days * 86400000));
 
 const PERIODS = {
+  today: { label: 'Today', range: () => [today(), today()] },
+  yesterday: { label: 'Yesterday', range: () => [daysAgo(1), daysAgo(1)] },
   month: { label: 'This month', range: () => [`${today().slice(0, 8)}01`, today()] },
   last30: { label: 'Last 30 days', range: () => [daysAgo(29), today()] },
   year: { label: 'This year', range: () => [`${today().slice(0, 4)}-01-01`, today()] },

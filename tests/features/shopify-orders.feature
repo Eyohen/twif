@@ -44,3 +44,14 @@ Feature: Shopify orders: details, filters and figures
     Then the page should list that order
     When I open that order
     Then the details should show 2 of "Page Shirt"
+
+  Scenario: The page can show just today's or yesterday's orders
+    Given a stand-in Shopify store is running and the API is set up to use it
+    When Shopify sends a paid order with 1 of "Daily Shirt" for a customer
+    And I am signed in as the Owner
+    And I open the Shopify Orders page
+    And I search the Shopify orders for that order
+    And I choose the period "Today"
+    Then the page should list that order
+    When I choose the period "Yesterday"
+    Then the page should not list that order

@@ -99,3 +99,14 @@ Then('the details should show {int} of {string}', async function (quantity, titl
   await expect(drawer).toContainText(title, { timeout: 15000 });
   await expect(drawer).toContainText(`${quantity} ×`);
 });
+
+When('I search the Shopify orders for that order', async function () {
+  await this.page.getByLabel('Search orders').fill(this.orderNumber);
+});
+When('I choose the period {string}', async function (label) {
+  await this.page.getByLabel('Period', { exact: true }).selectOption({ label });
+});
+Then('the page should not list that order', async function () {
+  await expect(this.page.locator('.shopify-orders-table tbody tr', { hasText: this.orderNumber })).toHaveCount(0, { timeout: 15000 });
+  await expect(this.page.getByText('No orders match these filters.')).toBeVisible({ timeout: 15000 });
+});
