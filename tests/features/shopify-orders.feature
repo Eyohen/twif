@@ -67,3 +67,22 @@ Feature: Shopify orders: details, filters and figures
     Given I am signed in as the Owner
     When I open the Shopify Orders page
     Then the period should read "Today"
+
+  Scenario: An Admin has Shopify Orders but not Shopify Sync
+    Given I am signed in as the Administrator
+    When I open the Shopify Orders page
+    Then the page should offer no Sync now button
+    And the menu should not offer Shopify Sync
+    When I open the Shopify Sync page
+    Then the page should not offer Connect Shopify
+
+  Scenario: An Admin cannot use the sync endpoints
+    Given a stand-in Shopify store is running and the API is set up to use it
+    When an Administrator asks for the Shopify sync status
+    Then the request should be refused as not allowed
+
+  Scenario: The Owner has Shopify Sync and the Sync now button
+    Given I am signed in as the Owner
+    When I open the Shopify Orders page
+    Then the page should offer a Sync now button
+    And the menu should offer Shopify Sync

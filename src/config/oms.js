@@ -25,7 +25,7 @@ export const navByRole = {
   // The Owner and Admin could see everything except the two screens where work
   // actually starts, so neither could raise an invoice or an order sheet.
   owner: ['Overview', 'Orders', 'Customers', 'Invoices', 'Order Sheet', 'Order Sheets', 'Payments', 'Production', 'Tailor List', 'Tailor Performance', 'Tailor Target', 'Inventory', 'User Management', 'Stores', 'Departments', 'Memberships', 'Reports', 'Shopify Orders', 'Shopify Sync', 'Settings', 'Notifications'],
-  admin: ['Overview', 'Orders', 'Customers', 'Invoices', 'Order Sheet', 'Order Sheets', 'Payments', 'Production', 'Tailor List', 'Tailor Performance', 'Tailor Target', 'Inventory', 'User Management', 'Departments', 'Memberships', 'Reports', 'Shopify Orders', 'Shopify Sync', 'Settings', 'Notifications'],
+  admin: ['Overview', 'Orders', 'Customers', 'Invoices', 'Order Sheet', 'Order Sheets', 'Payments', 'Production', 'Tailor List', 'Tailor Performance', 'Tailor Target', 'Inventory', 'User Management', 'Departments', 'Memberships', 'Reports', 'Shopify Orders', 'Settings', 'Notifications'],
   store_manager: ['Overview', 'Customers', 'Orders', 'Invoices', 'Order Sheet', 'Order Sheets', 'Inventory', 'Notifications'],
   accounts: ['Overview', 'Invoices', 'Payments', 'Reports', 'Inventory', 'Notifications'],
   production_manager: ['Overview', 'Production', 'Tailor List', 'Tailor Performance', 'Tailor Target', 'Inventory', 'Notifications'],

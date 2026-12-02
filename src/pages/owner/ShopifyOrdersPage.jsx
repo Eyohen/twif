@@ -35,7 +35,7 @@ function Pill({ value, kind }) {
   return <span className={`shopify-pill${good ? ' is-good' : ''}${bad ? ' is-bad' : ''}`}>{label(value)}</span>;
 }
 
-function OrderDetails({ orderId, onClose }) {
+function OrderDetails({ orderId, onClose, canSync }) {
   const [order, setOrder] = useState(null);
   const [failed, setFailed] = useState(false);
 
@@ -97,7 +97,7 @@ function OrderDetails({ orderId, onClose }) {
                     </div>
                   ))}
                 </div>
-              ) : <p className="shopify-muted">The items are not stored for this order yet. Press Sync now to bring them across.</p>}
+              ) : <p className="shopify-muted">The items are not stored for this order yet. {canSync ? 'Press Sync now to bring them across.' : 'Ask the Owner to run a sync to bring them across.'}</p>}
             </section>
 
             {details ? (
@@ -132,7 +132,8 @@ function OrderDetails({ orderId, onClose }) {
   );
 }
 
-export default function ShopifyOrdersPage() {
+// Only the Owner can run a sync, so the button is not offered to anyone else.
+export default function ShopifyOrdersPage({ canSync = false }) {
   const [period, setPeriod] = useState('today');
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [search, setSearch] = useState('');
@@ -215,9 +216,11 @@ export default function ShopifyOrdersPage() {
             <p>What the online store has sold. These are kept separate from bespoke invoices and revenue.</p>
           </div>
         </div>
-        <button type="button" className="shopify-action" onClick={syncNow} disabled={syncing}>
-          <RefreshCw size={14} /> {syncing ? 'Syncing…' : 'Sync now'}
-        </button>
+        {canSync ? (
+          <button type="button" className="shopify-action" onClick={syncNow} disabled={syncing}>
+            <RefreshCw size={14} /> {syncing ? 'Syncing…' : 'Sync now'}
+          </button>
+        ) : null}
       </div>
 
       {notice ? <div className={`os-message ${notice.tone === 'error' ? 'os-msg-error' : 'os-msg-success'}`} role="status">{notice.text}</div> : null}
@@ -264,7 +267,7 @@ export default function ShopifyOrdersPage() {
                 <span>{naira(product.revenue, currency)}</span>
               </div>
             ))}
-            {metrics.ordersWithoutItems ? <p className="shopify-muted">{metrics.ordersWithoutItems} order{metrics.ordersWithoutItems === 1 ? '' : 's'} not counted here yet. Press Sync now to bring their items across.</p> : null}
+            {metrics.ordersWithoutItems ? <p className="shopify-muted">{metrics.ordersWithoutItems} order{metrics.ordersWithoutItems === 1 ? '' : 's'} not counted here yet. {canSync ? 'Press Sync now to bring their items across.' : 'Ask the Owner to run a sync to bring their items across.'}</p> : null}
           </div>
         </section>
       ) : null}
@@ -304,7 +307,7 @@ export default function ShopifyOrdersPage() {
         ) : null}
       </section>
 
-      {openId ? <OrderDetails orderId={openId} onClose={() => setOpenId('')} /> : null}
+      {openId ? <OrderDetails orderId={openId} onClose={() => setOpenId('')} canSync={canSync} /> : null}
     </div>
   );
 }

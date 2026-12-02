@@ -30,7 +30,7 @@ Feature: Connecting Shopify and importing what the store already holds
     When the Owner sets up live updates
     Then every subscription should read as already registered
 
-  Scenario Outline: Only the Owner or an Admin can import
+  Scenario Outline: Only the Owner can import
     Given a stand-in Shopify store is running and the API is set up to use it
     And the shop is connected
     When the <role> tries to start an import
@@ -38,6 +38,7 @@ Feature: Connecting Shopify and importing what the store already holds
 
     Examples:
       | role               |
+      | Administrator      |
       | Store Manager      |
       | Production Manager |
 

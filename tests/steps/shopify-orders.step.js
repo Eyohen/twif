@@ -141,3 +141,26 @@ Then('the period should read {string}', async function (label) {
   await expect(this.page.getByLabel('Period', { exact: true })).toHaveValue('today');
   await expect(this.page.getByLabel('Period', { exact: true }).locator('option:checked')).toHaveText(label);
 });
+
+Then('the page should offer no Sync now button', async function () {
+  await expect(this.page.getByRole('heading', { name: 'Shopify Orders' }).first()).toBeVisible({ timeout: 20000 });
+  await expect(this.page.getByRole('button', { name: /Sync now/ })).toHaveCount(0);
+});
+Then('the page should offer a Sync now button', async function () {
+  await expect(this.page.getByRole('button', { name: /Sync now/ })).toBeVisible({ timeout: 20000 });
+});
+Then('the menu should not offer Shopify Sync', async function () {
+  await expect(this.page.getByText('Shopify Sync', { exact: true })).toHaveCount(0);
+});
+Then('the menu should offer Shopify Sync', async function () {
+  await expect(this.page.getByText('Shopify Sync', { exact: true }).first()).toBeVisible();
+});
+Then('the page should not offer Connect Shopify', async function () {
+  await this.page.waitForLoadState('networkidle');
+  await expect(this.page.getByText('Connect Shopify')).toHaveCount(0);
+});
+When('an Administrator asks for the Shopify sync status', async function () {
+  const client = await this.api('Administrator');
+  this.attempt = await client.get(`${API_URL}/oms/shopify/sync-status`);
+  await client.dispose();
+});

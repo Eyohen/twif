@@ -9819,8 +9819,8 @@ function renderView(activeView, role, viewProps = {}) {
   if (activeView === 'Stores') return <OwnerStoresPage sentInvoices={viewProps.sentInvoices} />;
   if (activeView === 'Departments') return <DepartmentsPage currentRole={viewProps.currentRole} />;
   if (activeView === 'Memberships') return <MembershipsPage />;
-  if (activeView === 'Shopify Orders') return <ShopifyOrdersPage />;
-  if (activeView === 'Shopify Sync') return <ShopifySyncPage />;
+  if (activeView === 'Shopify Orders') return <ShopifyOrdersPage canSync={role === 'owner'} />;
+  if (activeView === 'Shopify Sync' && role === 'owner') return <ShopifySyncPage />;
   if (activeView === 'Settings') return <SettingsPage onLogout={viewProps.onLogout} />;
   if (activeView === 'Reports') return <ReportsView role={role} />;
   if (activeView === 'My Tasks') return <MyTasksPage currentRole={viewProps.currentRole} productionJobs={viewProps.productionJobs} onUpdateJob={viewProps.onUpdateJob} />;
