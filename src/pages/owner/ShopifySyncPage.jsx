@@ -87,9 +87,9 @@ export default function ShopifySyncPage() {
   const running = Boolean(progress?.running);
   const steps = [
     [Boolean(setup.shopDomain), 'Shop domain set', setup.shopDomain || 'SHOPIFY_SHOP_DOMAIN is missing on the server.'],
-    [Boolean(setup.hasClientId && setup.hasClientSecret), 'Client ID and secret set', 'SHOPIFY_CLIENT_ID or SHOPIFY_CLIENT_SECRET is missing on the server.'],
+    [Boolean(setup.hasClientId && setup.hasClientSecret), 'Client ID and secret set', setup.hasClientId && setup.hasClientSecret ? 'Found on the server.' : 'SHOPIFY_CLIENT_ID or SHOPIFY_CLIENT_SECRET is missing on the server.'],
     [Boolean(setup.appOrigin), 'Server address set', setup.appOrigin || 'SHOPIFY_APP_URL is missing. It must be this server\'s public address.'],
-    [Boolean(setup.hasEncryptionKey), 'Encryption key set', 'ENCRYPTION_KEY is missing on the server.'],
+    [Boolean(setup.hasEncryptionKey), 'Encryption key set', setup.hasEncryptionKey ? 'Found on the server.' : 'ENCRYPTION_KEY is missing on the server.'],
     [Boolean(setup.connected), 'Shopify connected', setup.connected ? `Connected${setup.installedAt ? ` ${new Date(setup.installedAt).toLocaleDateString('en-GB')}` : ''}` : 'Not connected yet. Use Connect Shopify.'],
   ];
 
@@ -129,13 +129,6 @@ export default function ShopifySyncPage() {
               <Download size={14} /> {running ? 'Importing…' : 'Import from Shopify'}
             </button>
           </div>
-          {!configured && setup.diagnostics ? (
-            <small style={{ color: '#8a7a6a', wordBreak: 'break-all' }}>
-              What the server sees: service {setup.diagnostics.service || '?'}, environment {setup.diagnostics.environment || '?'}, commit {setup.diagnostics.commit || '?'}, deployment {setup.diagnostics.deployment || '?'}.
-              {' '}Value lengths: {Object.entries(setup.diagnostics.lengths || {}).map(([name, length]) => `${name} ${length}`).join(', ')}.
-              {' '}Variable names found: {(setup.diagnostics.matchingNames || []).join(', ') || 'none'}.
-            </small>
-          ) : null}
           <small style={{ color: '#8a7a6a' }}>
             Importing reads the customers and orders already in the store. Shopify gives an app the last 60 days of orders unless it has been approved for older ones. Importing again is safe: nothing is duplicated.
           </small>
