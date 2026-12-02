@@ -42,5 +42,6 @@ export const VIEW_PATHS = {
   Departments: 'departments',
   Memberships: 'memberships',
   Staff: 'staff',
+  'Shopify Orders': 'shopify-orders',
   'Shopify Sync': 'shopify-sync',
 };

@@ -16,7 +16,7 @@ const allCustomers = async (world) => {
 const withNumber = (list, local) => list.filter((entry) => String(entry.phone || '').replace(/\D/g, '').slice(-10) === local.slice(-10));
 
 // A signed webhook, as Shopify would send it.
-const webhook = async (path, body) => {
+export const webhook = async (path, body) => {
   const raw = JSON.stringify(body);
   const hmac = crypto.createHmac('sha256', SECRET).update(raw).digest('base64');
   const client = await request.newContext();

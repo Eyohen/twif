@@ -19,6 +19,7 @@ import MembershipsPage from './pages/owner/MembershipsPage';
 import SettingsPage from './pages/owner/SettingsPage';
 import ChangePinDialog from './components/oms/ChangePinDialog';
 import ShopifySyncPage from './pages/owner/ShopifySyncPage';
+import ShopifyOrdersPage from './pages/owner/ShopifyOrdersPage';
 import DepartmentsPage from './pages/owner/DepartmentsPage';
 import InventoryManagerOverviewPage from './pages/inventory/OverviewPage';
 import InventoryListPage from './pages/inventory/InventoryListPage';
@@ -162,6 +163,7 @@ const NAV_ICONS = {
   Stores: Building2,
   Departments: Layers,
   Memberships: Star,
+  'Shopify Orders': ShoppingCart,
   'Shopify Sync': RefreshCw,
 };
 
@@ -9817,6 +9819,7 @@ function renderView(activeView, role, viewProps = {}) {
   if (activeView === 'Stores') return <OwnerStoresPage sentInvoices={viewProps.sentInvoices} />;
   if (activeView === 'Departments') return <DepartmentsPage currentRole={viewProps.currentRole} />;
   if (activeView === 'Memberships') return <MembershipsPage />;
+  if (activeView === 'Shopify Orders') return <ShopifyOrdersPage />;
   if (activeView === 'Shopify Sync') return <ShopifySyncPage />;
   if (activeView === 'Settings') return <SettingsPage onLogout={viewProps.onLogout} />;
   if (activeView === 'Reports') return <ReportsView role={role} />;

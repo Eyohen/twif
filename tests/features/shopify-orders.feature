@@ -1,0 +1,46 @@
+Feature: Shopify orders: details, filters and figures
+  Orders that arrive from Shopify can be listed, filtered, searched and opened in
+  full by the Owner and Admin, with figures for the period kept apart from the
+  bespoke invoices. These scenarios need the API started with the SHOPIFY_*
+  variables, as for the import; without them they are skipped.
+
+  Scenario: An order arrives with its items and can be opened in full
+    Given a stand-in Shopify store is running and the API is set up to use it
+    When Shopify sends a paid order with 2 of "Ankara Shirt" for a customer
+    Then the Owner should find the order in the Shopify orders list
+    And opening it should show 2 of "Ankara Shirt", the delivery city and the customer
+
+  Scenario: The list can be filtered by payment, fulfilment and date
+    Given a stand-in Shopify store is running and the API is set up to use it
+    When Shopify sends a paid order with 1 of "Agbada Set" for a customer
+    Then filtering for paid orders should include it
+    And filtering for refunded orders should not include it
+    And filtering for fulfilled orders should not include it
+    And filtering to a past month should not include it
+
+  Scenario: Orders are found by order number, name and a phone number in another format
+    Given a stand-in Shopify store is running and the API is set up to use it
+    When Shopify sends a paid order with 1 of "Kaftan" for a customer
+    Then searching for its order number should find it
+    And searching for the customer's name should find it
+    And searching for the customer's number in international form should find it
+
+  Scenario: The figures for the period include the order
+    Given a stand-in Shopify store is running and the API is set up to use it
+    When Shopify sends a paid order with 3 of "Senator Top" for a customer
+    Then this month's figures should count at least that order and its revenue
+    And "Senator Top" should be among the products sold
+
+  Scenario: Only the Owner or an Admin can see Shopify orders
+    Given a stand-in Shopify store is running and the API is set up to use it
+    When a Store Manager asks for the Shopify orders
+    Then the request should be refused as not allowed
+
+  Scenario: The Owner browses Shopify orders on the page
+    Given a stand-in Shopify store is running and the API is set up to use it
+    When Shopify sends a paid order with 2 of "Page Shirt" for a customer
+    And I am signed in as the Owner
+    And I open the Shopify Orders page
+    Then the page should list that order
+    When I open that order
+    Then the details should show 2 of "Page Shirt"
