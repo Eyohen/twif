@@ -129,6 +129,13 @@ export default function ShopifySyncPage() {
               <Download size={14} /> {running ? 'Importing…' : 'Import from Shopify'}
             </button>
           </div>
+          {!configured && setup.diagnostics ? (
+            <small style={{ color: '#8a7a6a', wordBreak: 'break-all' }}>
+              What the server sees: service {setup.diagnostics.service || '?'}, environment {setup.diagnostics.environment || '?'}, commit {setup.diagnostics.commit || '?'}, deployment {setup.diagnostics.deployment || '?'}.
+              {' '}Value lengths: {Object.entries(setup.diagnostics.lengths || {}).map(([name, length]) => `${name} ${length}`).join(', ')}.
+              {' '}Variable names found: {(setup.diagnostics.matchingNames || []).join(', ') || 'none'}.
+            </small>
+          ) : null}
           <small style={{ color: '#8a7a6a' }}>
             Importing reads the customers and orders already in the store. Shopify gives an app the last 60 days of orders unless it has been approved for older ones. Importing again is safe: nothing is duplicated.
           </small>
