@@ -86,3 +86,11 @@ Feature: Shopify orders: details, filters and figures
     When I open the Shopify Orders page
     Then the page should offer a Sync now button
     And the menu should offer Shopify Sync
+
+  Scenario: The orders table shows the store without opening the order
+    Given a stand-in Shopify store is running and the API is set up to use it
+    When Shopify sends a paid point-of-sale order from the Lekki location
+    And I am signed in as the Owner
+    And I open the Shopify Orders page
+    And I search the Shopify orders for that order
+    Then that order's row should show the store "Lekki Store"

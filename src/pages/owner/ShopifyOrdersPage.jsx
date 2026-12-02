@@ -280,13 +280,18 @@ export default function ShopifyOrdersPage({ canSync = false }) {
           {orders.length ? (
             <div className="shopify-table-wrap">
               <table className="shopify-orders-table">
-                <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Payment</th><th>Fulfilment</th><th>Items</th><th>Total</th></tr></thead>
+                <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Store</th><th>Payment</th><th>Fulfilment</th><th>Items</th><th>Total</th></tr></thead>
                 <tbody>
                   {orders.map((order) => (
                     <tr key={order.id} tabIndex={0} onClick={() => setOpenId(order.id)} onKeyDown={(event) => { if (event.key === 'Enter') setOpenId(order.id); }}>
                       <td><strong>{order.orderNumber || '—'}</strong></td>
                       <td>{when(order.placedAt)}</td>
                       <td>{order.customer?.fullName || '—'}<small>{order.customer?.phone || order.customer?.email || ''}</small></td>
+                      <td>
+                        {order.store && (order.store.location || order.store.channel)
+                          ? <>{order.store.location || order.store.channel}{order.store.location && order.store.channel ? <small>{order.store.channel}</small> : null}</>
+                          : '—'}
+                      </td>
                       <td><Pill value={order.financialStatus} kind="payment" /></td>
                       <td><Pill value={order.fulfillmentStatus} kind="fulfilment" /></td>
                       <td>{order.itemCount ?? '—'}</td>

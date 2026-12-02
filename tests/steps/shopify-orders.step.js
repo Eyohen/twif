@@ -164,3 +164,10 @@ When('an Administrator asks for the Shopify sync status', async function () {
   this.attempt = await client.get(`${API_URL}/oms/shopify/sync-status`);
   await client.dispose();
 });
+
+Then("that order's row should show the store {string}", async function (store) {
+  const row = this.page.locator('.shopify-orders-table tbody tr', { hasText: this.orderNumber });
+  await expect(row).toBeVisible({ timeout: 20000 });
+  await expect(row).toContainText(store);
+  await expect(row).toContainText('Point of Sale');
+});
