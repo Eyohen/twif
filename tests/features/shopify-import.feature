@@ -14,7 +14,7 @@ Feature: Connecting Shopify and importing what the store already holds
     Given a stand-in Shopify store is running and the API is set up to use it
     And the shop is connected
     When the Owner imports from Shopify
-    Then the import should finish with 5 customers and 2 orders and 1 guest order skipped
+    Then the import should finish with 5 customers and 3 orders, the guest order included
     And all 5 customers should be on the Customers list with their orders against them
 
   Scenario: Importing again does not duplicate anything

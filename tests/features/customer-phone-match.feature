@@ -26,7 +26,7 @@ Feature: One customer per phone number, however it arrived
     Then the order should be listed against that customer
     And there should still be exactly one customer with that number
 
-  Scenario: A guest order with no phone number is left out
+  Scenario: A guest order with no phone number is still kept and counted
     Given a stand-in Shopify store is running and the API is set up to use it
     When Shopify sends a guest order with no phone number
-    Then the order should be skipped
+    Then the order should be kept with no customer and counted in the figures

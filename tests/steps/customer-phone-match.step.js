@@ -89,11 +89,17 @@ When('Shopify sends a guest order with no phone number', async function () {
   this.orderId = 550000000 + Math.floor(Math.random() * 9000000);
   this.status = await webhook('orders', { id: this.orderId, name: `#NP${this.orderId}`, total_price: '5000.00', currency: 'NGN', financial_status: 'paid', created_at: new Date().toISOString(), customer: null, email: 'nophone@twif.test' });
 });
-Then('the order should be skipped', async function () {
+Then('the order should be kept with no customer and counted in the figures', async function () {
   expect(this.status).toBe(200);
   const client = await owner(this);
-  const body = await (await client.get(`${API_URL}/oms/shopify/sync-status`)).json();
+  const listed = (await (await client.get(`${API_URL}/oms/shopify/orders`, { params: { search: `NP${this.orderId}` } })).json()).data;
+  const mine = listed.orders.find((order) => order.orderNumber === `#NP${this.orderId}`);
+  expect(mine, 'the guest order was dropped').toBeTruthy();
+  expect(mine.customer.id).toBeNull();
+  expect(mine.total).toBe(5000);
+  const day = new Date(Date.now() + 3600000).toISOString().slice(0, 10);
+  const { metrics } = (await (await client.get(`${API_URL}/oms/shopify/metrics`, { params: { from: day, to: day } })).json()).data;
   await client.dispose();
-  const mine = body.data.recentEvents.find((event) => String(event.shopifyId) === String(this.orderId));
-  expect(mine?.result).toBe('skipped');
+  expect(metrics.orderCount).toBeGreaterThanOrEqual(1);
+  expect(metrics.revenue).toBeGreaterThanOrEqual(5000);
 });

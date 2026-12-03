@@ -128,12 +128,12 @@ const startImport = async (world) => {
 When('the Owner imports from Shopify', async function () { this.progress = await startImport(this); });
 When('the Owner imports from Shopify again', async function () { this.progress = await startImport(this); });
 
-Then('the import should finish with 5 customers and 2 orders and 1 guest order skipped', async function () {
+Then('the import should finish with 5 customers and 3 orders, the guest order included', async function () {
   expect(this.progress.error).toBeNull();
   expect(this.progress.failures).toBe(0);
   expect(this.progress.customers).toBe(5);
-  expect(this.progress.orders).toBe(2);
-  expect(this.progress.skippedOrders).toBe(1);
+  expect(this.progress.orders).toBe(3);
+  expect(this.progress.skippedOrders).toBe(0);
 });
 
 const ours = async (world) => {
