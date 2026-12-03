@@ -3,6 +3,7 @@ import { ArrowLeft, Edit2, Plus, User, Ruler, ShoppingBag, FileText, Clock, Stic
 import { money, invoiceApprovalStatus, isEliteCustomer, customerTierLabel } from '../../utils/oms';
 import { MEASUREMENT_FIELDS } from './MeasurementsPage';
 import { Status } from '../../components/oms/Common';
+import Pagination from '../../components/oms/Pagination';
 import { api } from '../../lib/api';
 
 export default function CustomerProfilePage({ customer, sentInvoices = [], onBack, onEdit, onViewOrders, onOpenOrder, onNewInvoice }) {
@@ -15,6 +16,11 @@ export default function CustomerProfilePage({ customer, sentInvoices = [], onBac
   const measurementRows = MEASUREMENT_FIELDS
     .filter((field) => String(measurements[field.key] ?? '').trim())
     .map((field) => [`${field.group} · ${field.label}`, measurements[field.key]]);
+  // The Shopify orders and the invoices are read a few at a time, so a customer
+  // with many of either can be paged through rather than cut off at the first four.
+  const PAGE_SIZE = 4;
+  const [shopifyPage, setShopifyPage] = useState(1);
+  const [invoicePage, setInvoicePage] = useState(1);
   const [editingNotes, setEditingNotes] = useState(false);
   const [notes, setNotes] = useState(customer.notes || '');
   const [notesDraft, setNotesDraft] = useState(customer.notes || '');
@@ -314,7 +320,7 @@ export default function CustomerProfilePage({ customer, sentInvoices = [], onBac
                 </div>
               </div>
               <div className="os-card-body" style={{ gap: 10 }}>
-                {customer.shopifyOrders.slice(0, 4).map((order, index) => (
+                {customer.shopifyOrders.slice((Math.min(shopifyPage, Math.ceil(customer.shopifyOrders.length / PAGE_SIZE)) - 1) * PAGE_SIZE, Math.min(shopifyPage, Math.ceil(customer.shopifyOrders.length / PAGE_SIZE)) * PAGE_SIZE).map((order, index) => (
                   <div
                     key={`${order.orderNumber || 'order'}-${index}`}
                     style={{
@@ -334,6 +340,9 @@ export default function CustomerProfilePage({ customer, sentInvoices = [], onBac
                     </div>
                   </div>
                 ))}
+                {customer.shopifyOrders.length > PAGE_SIZE ? (
+                  <Pagination page={Math.min(shopifyPage, Math.ceil(customer.shopifyOrders.length / PAGE_SIZE))} pageSize={PAGE_SIZE} total={customer.shopifyOrders.length} onPage={setShopifyPage} noun="orders" />
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -348,7 +357,7 @@ export default function CustomerProfilePage({ customer, sentInvoices = [], onBac
               </div>
             </div>
             <div className="os-card-body" style={{ gap: 10 }}>
-              {invoices.slice(0, 4).map((invoice) => (
+              {invoices.slice((Math.min(invoicePage, Math.max(1, Math.ceil(invoices.length / PAGE_SIZE))) - 1) * PAGE_SIZE, Math.min(invoicePage, Math.max(1, Math.ceil(invoices.length / PAGE_SIZE))) * PAGE_SIZE).map((invoice) => (
                 <div key={`inv-${invoice.invoiceNumber}`} style={{
                   border: '1px solid #f3ede5', borderRadius: 10, padding: '12px 14px', background: '#faf7f3',
                 }}>
@@ -364,6 +373,9 @@ export default function CustomerProfilePage({ customer, sentInvoices = [], onBac
               ))}
               {!invoices.length ? (
                 <div style={{ textAlign: 'center', padding: '24px 0', color: '#8a7a6a', fontSize: 13 }}>No invoices for this customer.</div>
+              ) : null}
+              {invoices.length > PAGE_SIZE ? (
+                <Pagination page={Math.min(invoicePage, Math.ceil(invoices.length / PAGE_SIZE))} pageSize={PAGE_SIZE} total={invoices.length} onPage={setInvoicePage} noun="invoices" />
               ) : null}
             </div>
           </div>

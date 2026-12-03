@@ -503,6 +503,16 @@ export const tailorFinishedAt = (job, tailorName, tailorDepartments = []) => {
   for (const holder of holders) {
     const owned = (Array.isArray(holder.departments) ? holder.departments : []).filter((department) => tailorDepartments.includes(department));
     if (!owned.length) continue;
+    // Where an item's pieces were shared among tailors, each one's own finish is
+    // recorded, and that is the time that counts for them: another tailor
+    // finishing earlier or later does not change it.
+    const shares = Array.isArray(holder.tailorAssignments) ? holder.tailorAssignments.filter((line) => line.tailor === tailorName) : [];
+    if (shares.length) {
+      const sharedAt = new Date(holder.tailorReadyAt?.[tailorName] || '').getTime();
+      if (!Number.isFinite(sharedAt)) return null;
+      times.push(sharedAt);
+      continue;
+    }
     for (const department of owned) {
       if (!holder.departmentReady?.[department]) return null;
       const at = new Date(holder.departmentReadyAt?.[department] || '').getTime();
@@ -517,7 +527,12 @@ export const tailorFinishedAt = (job, tailorName, tailorDepartments = []) => {
 // of their own); a department without one works to the garment's date. With
 // several departments named, the earliest applies. This is Production's date
 // for the tailor, separate from the customer's delivery date.
-export const tailorDueDateFor = (item, departments = []) => {
+export const tailorDueDateFor = (item, departments = [], tailorName = '') => {
+  // The date given to this tailor in particular, where the item's pieces were
+  // shared out; it is theirs alone and does not touch anyone else's.
+  const shares = tailorName && Array.isArray(item?.tailorAssignments) ? item.tailorAssignments.filter((line) => line.tailor === tailorName) : [];
+  const own = shares.map((line) => line.dueDate).filter(Boolean).sort()[0];
+  if (own) return own;
   const perDepartment = item?.tailorDueDates && typeof item.tailorDueDates === 'object' ? item.tailorDueDates : {};
   const named = Array.isArray(departments) ? departments : [];
   const dates = named.length
@@ -533,7 +548,7 @@ export const tailorDueDateOf = (job, tailorName, tailorDepartments = []) => {
   const mine = items.filter((item) => !Array.isArray(item.tailors) || item.tailors.includes(tailorName));
   const dates = (mine.length ? mine : items).map((item) => {
     const departments = (Array.isArray(item.departments) ? item.departments : []).filter((department) => tailorDepartments.includes(department));
-    return tailorDueDateFor(item, departments);
+    return tailorDueDateFor(item, departments, tailorName);
   }).filter(Boolean);
   return dates.sort()[0] || job?.tailorDueDate || '';
 };

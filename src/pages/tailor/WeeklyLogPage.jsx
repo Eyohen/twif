@@ -96,7 +96,8 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
   // department, not the customer's delivery date, which is not the tailor's to
   // be judged on. A job with no date is left out rather than counted a success.
   const finishedBy = (job) => {
-    const marked = job.items.flatMap((line) => Object.values(line.departmentReadyAt || {})).map((value) => new Date(value).getTime()).filter(Number.isFinite);
+    // Where the item's pieces were shared among tailors, this tailor's own finish counts, not the department's.
+    const marked = job.items.flatMap((line) => (line.tailorReadyAt ? [line.tailorReadyAt] : Object.values(line.departmentReadyAt || {}))).map((value) => new Date(value).getTime()).filter(Number.isFinite);
     return marked.length ? new Date(Math.max(...marked)) : new Date(job.completedAt);
   };
   const withDueDate = completedJobs.filter((job) => job.dueDate);

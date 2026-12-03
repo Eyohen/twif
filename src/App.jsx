@@ -4927,10 +4927,16 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
       return;
     }
     const current = sheetForm.items[index].fabrics || [];
-    if (current.some((entry) => entry.fabricId === fabricId || (fabricId === 'client-supplied' && entry.clientSupplied))) return;
+    // Client supplied and Private supplied each go on a garment once; stock
+    // fabrics are told apart by their own id.
+    if (current.some((entry) => fabricKeyOf(entry) === fabricId)) return;
 
     const chosen = fabricId === 'client-supplied'
       ? { fabricId: '', name: 'Client supplied', unit: 'yards', quantity: '', clientSupplied: true }
+      : fabricId === 'private-supplied'
+      // Sourced by the shop outside its inventory: nothing is taken from stock
+      // and there is no quantity to record.
+      ? { fabricId: '', name: 'Private supplied', unit: '', quantity: '', clientSupplied: true, privateSupplied: true }
       : (() => {
         const item = inventory.find((fabric) => fabric.id === fabricId);
         return item ? { fabricId: item.id, name: item.name, unit: item.unit, quantity: '' } : null;
@@ -4955,8 +4961,8 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
     updateItem(index, withFabricSummary(next));
   };
 
-  const removeFabric = (index, fabricId) => {
-    const next = (sheetForm.items[index].fabrics || []).filter((entry) => entry.fabricId !== fabricId);
+  const removeFabric = (index, key) => {
+    const next = (sheetForm.items[index].fabrics || []).filter((entry) => fabricKeyOf(entry) !== key);
     updateItem(index, withFabricSummary(next));
   };
 
@@ -5551,16 +5557,20 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                         const wanted = toNumber(entry.quantity);
                         const short = Boolean(entry.fabricId) && wanted > available;
                         return (
-                          <li key={entry.fabricId || 'client-supplied'}>
+                          <li key={fabricKeyOf(entry)}>
                             <div>
                               <strong>{entry.name}</strong>
                               <small>
-                                {entry.clientSupplied
-                                  ? 'The customer is bringing this — enter how much'
-                                  : `${available} ${stock?.unit || entry.unit} in stock`}
+                                {entry.privateSupplied
+                                  ? 'Sourced privately, not from inventory'
+                                  : entry.clientSupplied
+                                    ? 'The customer is bringing this — enter how much'
+                                    : `${available} ${stock?.unit || entry.unit} in stock`}
                               </small>
                             </div>
-                            {entry.clientSupplied ? (
+                            {entry.privateSupplied ? (
+                              <span className="fabric-supplied">Private</span>
+                            ) : entry.clientSupplied ? (
                               <label>
                                 <input
                                   type="number"
@@ -5590,7 +5600,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                             )}
                             <button
                               type="button"
-                              onClick={() => removeFabric(index, entry.fabricId)}
+                              onClick={() => removeFabric(index, fabricKeyOf(entry))}
                               aria-label={`Remove ${entry.name}`}
                             >×</button>
                             {short ? <p>Only {available} {stock?.unit} left — Inventory will refuse this when it is allocated.</p> : null}
@@ -5613,6 +5623,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                     {/* Choosing fabric from stock is Production's and Inventory's
                         job. The store only says when the customer brings their own. */}
                     <option value="client-supplied">Client supplied</option>
+                    <option value="private-supplied">Private supplied</option>
                     {!orderItem.fabricRequirement ? <option value="inventory-provides">Inventory Manager to provide</option> : null}
                   </select>
 
@@ -5823,39 +5834,65 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
     }
   };
 
-  const setDepartmentTailor = (index, departmentKey, name) => {
+  // An item's pieces can be shared among tailors: each row here is one tailor in
+  // one department, with the pieces they are making and a due date of their own.
+  // What is typed is held here until it is saved, so a half-finished split is
+  // never sent. An item assigned the older way (a tailor per department, with
+  // department dates) is shown as the same rows.
+  const [drafts, setDrafts] = useState({});
+  const piecesOf = (item) => Math.max(1, Math.floor(Number(item?.pieces) || 1));
+  const rowsFor = (item) => {
+    const itemDepartments = Array.isArray(item.departments) ? item.departments : [];
+    const saved = Array.isArray(item.tailorAssignments) ? item.tailorAssignments : null;
+    return Object.fromEntries(itemDepartments.map((departmentKey) => {
+      if (saved) {
+        return [departmentKey, saved.filter((line) => line.department === departmentKey)
+          .map((line) => ({ tailor: line.tailor, pieces: String(line.pieces ?? ''), dueDate: line.dueDate || '' }))];
+      }
+      const eligible = new Set(tailors.filter((person) => tailorDepartmentsOf(person).includes(departmentKey)).map((person) => person.displayName));
+      return [departmentKey, (item.tailors || []).filter((name) => eligible.has(name)).slice(0, 1)
+        .map((name) => ({ tailor: name, pieces: String(piecesOf(item)), dueDate: item.tailorDueDates?.[departmentKey] || item.tailorDueDate || '' }))];
+    }));
+  };
+  const draftOf = (index) => drafts[index] || rowsFor(allItems[index]);
+  const changeRows = (index, departmentKey, change) => setDrafts((current) => {
+    const base = current[index] || rowsFor(allItems[index]);
+    return { ...current, [index]: { ...base, [departmentKey]: change(base[departmentKey] || []) } };
+  });
+  const addRow = (index, departmentKey) => changeRows(index, departmentKey, (rows) => {
+    const left = piecesOf(allItems[index]) - rows.reduce((sum, row) => sum + (Number(row.pieces) || 0), 0);
+    return [...rows, { tailor: '', pieces: left > 0 ? String(left) : '', dueDate: '' }];
+  });
+  const setRow = (index, departmentKey, position, changes) => changeRows(index, departmentKey, (rows) => rows.map((row, at) => (at === position ? { ...row, ...changes } : row)));
+  const removeRow = (index, departmentKey, position) => changeRows(index, departmentKey, (rows) => rows.filter((_, at) => at !== position));
+
+  // What is wrong with the split, if anything, in plain words.
+  const problemWith = (index) => {
     const item = allItems[index];
-    const current = item.tailors || [];
-    const departmentTailorNames = new Set(tailors
-      .filter((person) => tailorDepartmentsOf(person).includes(departmentKey))
-      .map((person) => person.displayName));
-    // An item keeps one clear owner per selected department. Assignments from
-    // the other departments (and legacy names no longer on the staff list)
-    // are carried forward unchanged.
-    const next = [
-      ...current.filter((entry) => !departmentTailorNames.has(entry)),
-      ...(name ? [name] : []),
-    ];
-    if (next.length > 4) {
-      onNotify?.('An item can be shared between at most 4 tailors.', 'error');
-      return;
+    const total = piecesOf(item);
+    const draft = draftOf(index);
+    for (const [departmentKey, rows] of Object.entries(draft)) {
+      const chosen = rows.filter((row) => row.tailor);
+      const name = departments.find((entry) => entry.key === departmentKey)?.name || departmentKey;
+      if (new Set(chosen.map((row) => row.tailor)).size !== chosen.length) return `A tailor is chosen twice for ${name}.`;
+      if (total > 1) {
+        if (chosen.some((row) => !(Number.isInteger(Number(row.pieces)) && Number(row.pieces) >= 1))) return `Say how many pieces each ${name} tailor is making.`;
+        const sum = chosen.reduce((acc, row) => acc + Number(row.pieces), 0);
+        if (sum > total) return `${name}: ${sum} pieces assigned, but ${item.item || 'this item'} has only ${total}.`;
+      }
     }
-    write('assignments', { items: [{ index, tailors: next, fabrics: item.fabrics || [] }] },
-      next.length ? `${item.item || 'Item'} assigned to ${next.join(', ')}` : 'Assignment removed');
+    return '';
   };
-
-  // A due date for one department's tailor, kept apart from the garment's date
-  // and from the other departments', so each tailor has a deadline of their own.
-  const setDepartmentDueDate = (index, departmentKey, value) => {
+  const saveAssignment = (index) => {
     const item = allItems[index];
-    write('assignments', { items: [{ index, tailors: item.tailors || [], tailorDueDates: { ...(item.tailorDueDates || {}), [departmentKey]: value }, fabrics: item.fabrics || [] }] },
-      value ? 'Due date for that department saved' : 'That department now follows the garment\'s due date');
-  };
-
-  const setDueDate = (index, value) => {
-    const item = allItems[index];
-    write('assignments', { items: [{ index, tailors: item.tailors || [], tailorDueDate: value, fabrics: item.fabrics || [] }] },
-      value ? `Due date for ${item.item || 'item'} saved` : 'Due date cleared');
+    const total = piecesOf(item);
+    const problem = problemWith(index);
+    if (problem) { onNotify?.(problem, 'error'); return; }
+    const tailorAssignments = Object.entries(draftOf(index)).flatMap(([departmentKey, rows]) => rows.filter((row) => row.tailor)
+      .map((row) => ({ tailor: row.tailor, department: departmentKey, ...(total > 1 ? { pieces: Number(row.pieces) } : {}), ...(row.dueDate ? { dueDate: row.dueDate } : {}) })));
+    setDrafts((current) => { const { [index]: _saved, ...rest } = current; return rest; });
+    write('assignments', { items: [{ index, tailorAssignments, fabrics: item.fabrics || [] }] },
+      tailorAssignments.length ? `${item.item || 'Item'} assigned to ${[...new Set(tailorAssignments.map((line) => line.tailor))].join(', ')}` : 'Assignment removed');
   };
 
   const score = (index, name, value) => {
@@ -5872,78 +5909,96 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
         <div className="tailor-assign-item" key={item.key || index}>
           <header>
             <strong>Tailor assignment</strong>
-            <span>{(item.tailors || []).length ? `${item.tailors.length} of 4 assigned` : 'Nobody assigned yet'}</span>
+            <span>{(item.tailors || []).length ? `${item.tailors.length} tailor${item.tailors.length === 1 ? '' : 's'} assigned` : 'Nobody assigned yet'}</span>
           </header>
           {assignmentsLocked ? (
             <div className="production-assignment-lock">Fabric and tailor assignments are locked because production has started.</div>
           ) : null}
-          {/* The customer's delivery date is the shop's business; the tailor
-              works to a date Production sets, normally earlier. Items on one
-              order can be promised on different days, so each has its own. */}
-          {/* The tailor's due date is Production's own and is not held to the
-              customer's delivery date: it can fall before, on or after it. */}
-          <label className="tailor-assign-due">
-            <span>Tailor&apos;s due date{(item.departments || []).length > 1 ? ' (all departments)' : ''}</span>
-            <input
-              type="date"
-              value={item.tailorDueDate || ''}
-              disabled={saving || relatedSavePending || assignmentsLocked}
-              onChange={(event) => setDueDate(index, event.target.value)}
-            />
-            <small>
-              {(item.delivery || job.delivery)
-                ? `Customer's delivery date for this item: ${new Date(`${item.delivery || job.delivery}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — separate from this date, and the tailor does not see it.`
-                : 'The tailor does not see the customer\'s delivery date.'}
-              {(item.departments || []).length > 1 ? ' Each department below can have its own date.' : ''}
-            </small>
-          </label>
+          {/* The customer's delivery date is the shop's business. Each tailor works to a
+              date Production sets for them, which is not held to it and can fall
+              before, on or after it. There is no date for the whole garment. */}
+          <p className="tailor-assign-note">
+            {(item.delivery || job.delivery)
+              ? `Customer's delivery date for this item: ${new Date(`${item.delivery || job.delivery}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — separate from each tailor's due date, and the tailor does not see it.`
+              : 'The tailor does not see the customer\'s delivery date.'}
+            {piecesOf(item) > 1 ? ` This item has ${piecesOf(item)} pieces; share them among the tailors below.` : ''}
+          </p>
           <div className="tailor-assign-departments">
             {itemDepartments.map((departmentKey) => {
               const department = departments.find((entry) => entry.key === departmentKey);
+              const departmentName = department?.name || department?.label || DEPARTMENT_FIELDS[departmentKey]?.label || departmentKey;
               const eligibleTailors = tailors.filter((person) => tailorDepartmentsOf(person).includes(departmentKey));
-              const selected = eligibleTailors.find((person) => (item.tailors || []).includes(person.displayName))?.displayName || '';
+              const rows = draftOf(index)[departmentKey] || [];
+              const total = piecesOf(item);
+              const assigned = rows.filter((row) => row.tailor).reduce((sum, row) => sum + (Number(row.pieces) || 0), 0);
+              const locked = saving || relatedSavePending || assignmentsLocked;
               return (
                 <div className="tailor-department-group" key={departmentKey}>
-                  <strong>{department?.name || department?.label || DEPARTMENT_FIELDS[departmentKey]?.label || departmentKey}</strong>
+                  <strong>{departmentName}</strong>
                   {renderDepartmentDetails?.(departmentKey)}
                   {renderDepartmentFabric?.(departmentKey)}
-                  <label>
-                  <span>Tailor</span>
-                  <select
-                    value={selected}
-                    disabled={saving || relatedSavePending || assignmentsLocked || !eligibleTailors.length}
-                    onChange={(event) => setDepartmentTailor(index, departmentKey, event.target.value)}
-                  >
-                    <option value="">{eligibleTailors.length
-                      ? 'Select tailor…'
-                      : tailorsStatus === 'loading' ? 'Loading tailors…'
-                        : tailorsStatus === 'error' ? 'Could not load tailors'
-                          : `No ${department?.name || department?.label || DEPARTMENT_FIELDS[departmentKey]?.label || departmentKey} tailor available`}</option>
-                    {eligibleTailors.map((person) => (
-                      <option key={person.id} value={person.displayName}>
-                        {person.displayName}{person.tailorGrade ? ` · Grade ${person.tailorGrade}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                  {(itemDepartments.length > 1) ? (
-                    <label className="tailor-assign-due tailor-department-due">
-                      <span>Due date for this department</span>
-                      <input
-                        type="date"
-                        value={item.tailorDueDates?.[departmentKey] || ''}
-                        disabled={saving || relatedSavePending || assignmentsLocked}
-                        onChange={(event) => setDepartmentDueDate(index, departmentKey, event.target.value)}
-                        aria-label={`Due date for ${department?.name || department?.label || DEPARTMENT_FIELDS[departmentKey]?.label || departmentKey}`}
-                      />
-                      <small>{item.tailorDueDates?.[departmentKey] ? 'This tailor works to this date.' : item.tailorDueDate ? 'Follows the garment\'s due date.' : 'No date set.'}</small>
-                    </label>
-                  ) : null}
+                  {rows.map((row, position) => (
+                    <div className="tailor-assign-row" key={position}>
+                      <label>
+                        <span>Tailor</span>
+                        <select
+                          value={row.tailor}
+                          disabled={locked || !eligibleTailors.length}
+                          onChange={(event) => setRow(index, departmentKey, position, { tailor: event.target.value })}
+                          aria-label={`Tailor ${position + 1} for ${departmentName}`}
+                        >
+                          <option value="">{eligibleTailors.length
+                            ? 'Select tailor…'
+                            : tailorsStatus === 'loading' ? 'Loading tailors…'
+                              : tailorsStatus === 'error' ? 'Could not load tailors'
+                                : `No ${departmentName} tailor available`}</option>
+                          {eligibleTailors
+                            .filter((person) => person.displayName === row.tailor || !rows.some((other) => other.tailor === person.displayName))
+                            .map((person) => (
+                              <option key={person.id} value={person.displayName}>
+                                {person.displayName}{person.tailorGrade ? ` · Grade ${person.tailorGrade}` : ''}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      {total > 1 ? (
+                        <label>
+                          <span>Pieces</span>
+                          <input
+                            type="number" min="1" max={total} step="1" value={row.pieces}
+                            disabled={locked}
+                            onChange={(event) => setRow(index, departmentKey, position, { pieces: event.target.value })}
+                            aria-label={`Pieces for tailor ${position + 1} on ${departmentName}`}
+                          />
+                        </label>
+                      ) : null}
+                      <label className="tailor-assign-due">
+                        <span>Due date</span>
+                        <input
+                          type="date" value={row.dueDate}
+                          disabled={locked}
+                          onChange={(event) => setRow(index, departmentKey, position, { dueDate: event.target.value })}
+                          aria-label={`Due date for tailor ${position + 1} on ${departmentName}`}
+                        />
+                      </label>
+                      <button type="button" className="tailor-assign-remove" disabled={locked} onClick={() => removeRow(index, departmentKey, position)} aria-label={`Remove tailor ${position + 1} from ${departmentName}`}>Remove</button>
+                    </div>
+                  ))}
+                  <div className="tailor-assign-actions">
+                    <button
+                      type="button"
+                      disabled={locked || !eligibleTailors.length || rows.length >= total || rows.length >= 10}
+                      onClick={() => addRow(index, departmentKey)}
+                    >{rows.length ? 'Add another tailor' : 'Add tailor'}</button>
+                    {total > 1 && rows.some((row) => row.tailor) ? (
+                      <small className={assigned > total ? 'is-over' : ''}>Total assigned: {assigned} of {total} pieces</small>
+                    ) : null}
+                  </div>
                   {!eligibleTailors.length && tailorsStatus !== 'loading' && onReloadTailors ? (
                     <button type="button" onClick={onReloadTailors} style={{ marginTop: 6, padding: 0, border: 'none', background: 'none', color: '#c97b08', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
                       Refresh tailor list
                     </button>
                   ) : null}
-                  </label>
                 </div>
               );
             })}
@@ -5956,6 +6011,15 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
               </>
             )}
           </div>
+
+          {itemDepartments.length ? (
+            <div className="tailor-assign-save">
+              {drafts[index] && problemWith(index) ? <span className="tailor-assign-problem" role="alert">{problemWith(index)}</span> : null}
+              <button type="button" disabled={saving || relatedSavePending || assignmentsLocked || !drafts[index]} onClick={() => saveAssignment(index)}>
+                {saving ? 'Saving…' : 'Save assignment'}
+              </button>
+            </div>
+          ) : null}
 
           {/* Scoring only makes sense once there is finished work to judge, so
               until then the section says so rather than not being there. */}
@@ -8606,6 +8670,12 @@ function AccountsReportsDashboard({ role, report, from, to, setFrom, setTo, expo
             <Download size={13} /> Export
           </button>
         </div>
+        {/* How each store keeps the delivery date its Store Manager chose, for the
+            Owner. It follows the report's own date filters above, and is separate
+            from the production lead time on the Lead Time tab. */}
+        {role === 'owner' ? (
+          <div style={{ padding: '18px 18px 0' }}><LeadTimePerformance mode="stores" from={from} to={to} /></div>
+        ) : null}
         {/* Tab bar */}
         <div style={{ padding: '0 18px', borderBottom: '1px solid #eee5da' }}>
           <nav style={{ display: 'flex', gap: 4, overflowX: 'auto' }}>
@@ -8625,11 +8695,6 @@ function AccountsReportsDashboard({ role, report, from, to, setFrom, setTo, expo
         {/* How long an order actually takes, from the day the order sheet was
             raised to the day production marked it ready. Only finished orders
             count — one still in the shop has no lead time yet. */}
-        {/* How each store keeps the delivery date its Store Manager chose, for the
-            Owner. It is separate from the production lead time below. */}
-        {activeTab === 'Lead Time' && role === 'owner' ? (
-          <div style={{ padding: 18 }}><LeadTimePerformance mode="stores" from={from} to={to} /></div>
-        ) : null}
         {activeTab === 'Lead Time' && (() => {
           const lead = report.leadTime;
           if (!lead || !lead.completedCount) {
@@ -9914,6 +9979,11 @@ function App() {
   // the main tabs above them never need a scrollbar.
   const [shortcutsOpen, setShortcutsOpen] = useState(true);
   const [sentInvoices, setSentInvoices] = useState([]);
+  // Every order that has an order sheet, for the roles that run or oversee
+  // production. The invoice list above holds only the latest hundred, ranked
+  // differently for each role, so the production board is built from this
+  // complete set instead and Owner, Admin and Production see the same jobs.
+  const [productionInvoices, setProductionInvoices] = useState(null);
   // How much of an invoice has to be paid before production may start. Held in
   // Settings so the shop can change it without a deploy.
   const [releasePercent, setReleasePercent] = useState(DEFAULT_RELEASE_PERCENT);
@@ -10017,10 +10087,15 @@ function App() {
     // arrive and the jobs are drawn again once the customers have too, rather
     // than the whole page waiting on the slower of the two.
     let invoices = null;
+    let productionList = null;
     let profiles = [];
+    const watchesProduction = ['owner', 'admin', 'production_manager', 'inventory_manager'].includes(role);
     const draw = () => {
-      if (cancelled || !invoices) return;
-      setProductionJobs(invoices.map((invoice) => productionJobFromInvoice(invoice, profiles)).filter(Boolean));
+      // For the production roles the jobs come from the complete production list;
+      // until it arrives (or if it cannot be had) the ordinary list stands in.
+      const source = productionList || invoices;
+      if (cancelled || !source) return;
+      setProductionJobs(source.map((invoice) => productionJobFromInvoice(invoice, profiles)).filter(Boolean));
     };
     api.get('/oms/invoices/sent')
       .then((invoiceResponse) => {
@@ -10032,6 +10107,16 @@ function App() {
       .catch(() => {
         // Keep the local cache visible if the API is unavailable.
       });
+    if (watchesProduction) {
+      api.get('/oms/invoices/sent', { params: { production: true } })
+        .then((response) => {
+          if (cancelled) return;
+          productionList = response.data?.data?.invoices || [];
+          setProductionInvoices(productionList);
+          draw();
+        })
+        .catch(() => {});
+    }
     api.get('/oms/customers')
       .then((customerResponse) => {
         profiles = customerResponse?.data?.data?.customers || [];
@@ -10265,17 +10350,22 @@ function App() {
   // A rejected invoice goes back to the Store Manager and drops out of the
   // production pipeline entirely — it belongs in neither list below, rather
   // than lingering as "held" with a stale Awaiting Accounts approval reason.
+  // The invoice each job belongs to: from the complete production list, with the
+  // copy on screen taking over where there is one, as it may be newer.
+  const invoicesForProduction = productionInvoices
+    ? [...new Map([...productionInvoices, ...sentInvoices].map((invoice) => [invoice.invoiceNumber, invoice])).values()]
+    : sentInvoices;
   const productionEligibleJobs = productionJobs.filter((job) => (
-    invoiceApprovalStatus(sentInvoices.find((invoice) => invoice.invoiceNumber === job.invoiceNumber)) !== 'Rejected'
+    invoiceApprovalStatus(invoicesForProduction.find((invoice) => invoice.invoiceNumber === job.invoiceNumber)) !== 'Rejected'
   ));
 
   // Only jobs that may actually be worked reach the board and the tailors.
-  const approvedProductionJobs = productionEligibleJobs.filter((job) => canShowJobInProduction(job, sentInvoices, releasePercent));
+  const approvedProductionJobs = productionEligibleJobs.filter((job) => canShowJobInProduction(job, invoicesForProduction, releasePercent));
 
   // The rest are held, each with the reason, so Production can see what is
   // stuck and chase it rather than wondering where an order went.
   const blockedProductionJobs = productionEligibleJobs
-    .map((job) => ({ job, reason: productionBlockReason(job, sentInvoices, releasePercent) }))
+    .map((job) => ({ job, reason: productionBlockReason(job, invoicesForProduction, releasePercent) }))
     .filter((entry) => entry.reason);
 
   const handleLogin = (account) => {

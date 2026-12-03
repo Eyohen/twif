@@ -164,3 +164,48 @@ Then('the fabric details should be visible', async function () {
   // Each role's own screen was checked in the step above.
   expect(this.frInvoice).toBeTruthy();
 });
+
+Then('the fabric dropdown should offer Client supplied and Private supplied', async function () {
+  const select = this.page.locator('select', { has: this.page.locator('option', { hasText: 'Client supplied' }) }).first();
+  await expect(select).toBeVisible({ timeout: 20000 });
+  const options = (await select.locator('option').allInnerTexts()).map((text) => text.trim());
+  expect(options).toContain('Client supplied');
+  expect(options).toContain('Private supplied');
+});
+Then('the garment should list Private supplied, sourced privately, with no quantity to enter', async function () {
+  const line = this.page.locator('.fabric-chosen li', { hasText: 'Private supplied' }).first();
+  await expect(line).toBeVisible({ timeout: 10000 });
+  await expect(line).toContainText('Sourced privately, not from inventory');
+  await expect(line.locator('input[type="number"]')).toHaveCount(0);
+});
+Then('the garment should still list Private supplied', async function () {
+  await expect(this.page.locator('.fabric-chosen li', { hasText: 'Private supplied' })).toHaveCount(1);
+  await expect(this.page.locator('.fabric-chosen li', { hasText: 'Client supplied' })).toHaveCount(1);
+});
+
+When('the Store Manager submits an order sheet with private supplied fabric', async function () {
+  this.attempt = await submitSheet(this, { fabrics: [{ fabricId: '', name: 'Private supplied', unit: '', quantity: '', clientSupplied: true, privateSupplied: true }] });
+  expect(this.attempt.status, JSON.stringify(this.attempt.body)).toBe(200);
+});
+Then('the order sheet should be saved with private supplied fabric and no quantity', async function () {
+  const item = (await readSheet(this)).items[0];
+  const priv = item.fabrics.find((entry) => entry.privateSupplied);
+  expect(priv).toBeTruthy();
+  expect(priv.clientSupplied).toBe(true);
+});
+Given('an order sheet was saved with private supplied fabric', async function () {
+  await raise(this, { approved: false });
+  this.attempt = await submitSheet(this, { fabrics: [{ fabricId: '', name: 'Private supplied', unit: '', quantity: '', clientSupplied: true, privateSupplied: true }] });
+  expect(this.attempt.status, JSON.stringify(this.attempt.body)).toBe(200);
+});
+When('the {word} views the fabric on that order sheet', async function (role) { await openSheet(this, role); });
+When('the {word} {word} views the fabric on that order sheet', async function (first, second) { await openSheet(this, `${first} ${second}`); });
+const openSheet = async (world) => {
+  await world.page.goto(world.rolePath('Order Sheets'));
+  await world.page.waitForLoadState('networkidle');
+  await world.page.locator('tr:visible', { hasText: world.frInvoice }).first().click();
+  await expect(world.page.getByText('Order Sheet Details')).toBeVisible({ timeout: 15000 });
+};
+Then('the order sheet should show the fabric as private supplied', async function () {
+  await expect(this.page.getByText('Private supplied — not from inventory')).toBeVisible({ timeout: 15000 });
+});

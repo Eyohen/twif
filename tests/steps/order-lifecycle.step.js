@@ -226,13 +226,17 @@ When('the Production Manager assigns the job to a tailor', async function () {
   const panel = this.page.locator('.tailor-assign-item').first();
   await expect(panel, 'the assignment panel did not open').toBeVisible({ timeout: 15000 });
 
-  // Each department also has a fabric picker, so the select is found by its label.
-  const select = panel.locator('.tailor-department-group label').filter({ hasText: /^\s*Tailor/ }).locator('select').first();
+  // A tailor is added to the department, chosen from its list, and the
+  // assignment saved. Each department also has a fabric picker, so the select is
+  // found by its label.
+  await panel.getByRole('button', { name: 'Add tailor' }).first().click();
+  const select = panel.locator('.tailor-assign-row label').filter({ hasText: /^\s*Tailor/ }).locator('select').first();
   await expect(select, 'the garment has no department to choose a tailor for').toBeVisible({ timeout: 15000 });
   await expect(select.locator('option', { hasText: this.tailorName }), `${this.tailorName} is not on the tailor list`)
     .toHaveCount(1, { timeout: 15000 });
   await select.selectOption(this.tailorName);
   await expect(select).toHaveValue(this.tailorName, { timeout: 15000 });
+  await panel.getByRole('button', { name: 'Save assignment' }).click();
 });
 
 Then('the job should be assigned to that tailor', async function () {

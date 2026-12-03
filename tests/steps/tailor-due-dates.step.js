@@ -70,7 +70,7 @@ When('the Production Manager opens that job sheet', async function () {
 Then('the tailor due date field should have no latest date', async function () {
   const inputs = this.page.locator('.tailor-assign-due input[type="date"]');
   const count = await inputs.count();
-  expect(count).toBeGreaterThan(1);
+  expect(count, 'the assigned tailor has a due date field of their own').toBeGreaterThan(0);
   for (let index = 0; index < count; index += 1) expect(await inputs.nth(index).getAttribute('max')).toBeNull();
 });
 

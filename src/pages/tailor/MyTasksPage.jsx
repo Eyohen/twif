@@ -148,6 +148,11 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
   const myDepartmentReady = (order) => {
     const items = order.items?.length ? order.items.filter(itemBelongsToTailor) : (itemBelongsToTailor(order) ? [order] : []);
     return items.length > 0 && items.every((item) => {
+      // Where the item's pieces were shared among tailors, this tailor is done when
+      // they have marked their own share ready, whatever the others have done.
+      if (Array.isArray(item.tailorAssignments) && item.tailorAssignments.some((line) => line.tailor === tailorName)) {
+        return Boolean(item.tailorReadyAt?.[tailorName]);
+      }
       const owned = (item.departments || []).filter((department) => tailorDepartments.includes(department));
       // A job that carries no department of this tailor's — an older or single-item
       // sheet — is only ready once their own department has been marked ready. It
@@ -357,6 +362,13 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                       Due: {scopedDueDate
                         ? new Date(`${scopedDueDate}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })
                         : 'Ask your production manager'}
+                      {/* How many of an item's pieces this tailor was given, where it was shared. */}
+                      {(() => {
+                        const shares = (scopedItems.length ? scopedItems : []).flatMap((item) => (Array.isArray(item.tailorAssignments) ? item.tailorAssignments : [])
+                          .filter((line) => line.tailor === tailorName).map((line) => ({ pieces: Number(line.pieces) || 0, of: Number(item.pieces) || 1 })));
+                        if (!shares.length || shares.every((share) => share.of === 1)) return null;
+                        return ` · Your pieces: ${shares.map((share) => `${share.pieces} of ${share.of}`).join(', ')}`;
+                      })()}
                     </span>
                   </div>
                   {performance.timing || performance.score !== undefined ? (
@@ -498,7 +510,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                         {detailItems.length > 1 ? (
                           <h4 style={{ margin: '0 0 8px', fontSize: 12, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                             Item {itemIndex + 1}: {item.item || 'Unnamed item'}
-                            {tailorDueDateFor(item, (item.departments || []).filter((department) => tailorDepartments.includes(department))) ? <span style={{ marginLeft: 10, textTransform: 'none', letterSpacing: 0, color: '#a76900' }}>Due {formatDue(tailorDueDateFor(item, (item.departments || []).filter((department) => tailorDepartments.includes(department))))}</span> : null}
+                            {tailorDueDateFor(item, (item.departments || []).filter((department) => tailorDepartments.includes(department)), tailorName) ? <span style={{ marginLeft: 10, textTransform: 'none', letterSpacing: 0, color: '#a76900' }}>Due {formatDue(tailorDueDateFor(item, (item.departments || []).filter((department) => tailorDepartments.includes(department)), tailorName))}</span> : null}
                           </h4>
                         ) : null}
                         <div className="tailor-task-detail-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>

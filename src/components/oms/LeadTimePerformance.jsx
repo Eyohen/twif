@@ -8,9 +8,18 @@ import { api } from '../../lib/api';
 // Manager gets their own store and nobody else's.
 const percent = (value) => (value === null || value === undefined ? '—' : `${value}%`);
 
-export default function LeadTimePerformance({ mode = 'own', from = '', to = '' }) {
+export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '', to: reportTo = '' }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
+  // On a Store Manager's own Overview the section has a range of its own: all
+  // time, or the orders marked Ready between two dates. In the Reports the page's
+  // own filters are used, so there is no second filter there.
+  const [scope, setScope] = useState('all');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const own = mode === 'own';
+  const from = own ? (scope === 'custom' ? customFrom : '') : reportFrom;
+  const to = own ? (scope === 'custom' ? customTo : '') : reportTo;
 
   useEffect(() => {
     let cancelled = false;
@@ -26,13 +35,30 @@ export default function LeadTimePerformance({ mode = 'own', from = '', to = '' }
     <div className="os-card-head">
       <Timer size={16} strokeWidth={1.5} style={{ color: '#c97b08' }} />
       <div>
-        <strong>{mode === 'own' ? 'Lead-Time Performance' : 'Store Lead-Time Performance'}</strong>
-        <p>Orders marked Ready, against the delivery date the Store Manager chose.</p>
+        <strong>{own ? 'Lead-Time Performance' : 'Store Manager Lead-Time Performance'}</strong>
+        <p>{own && scope === 'custom' && (customFrom || customTo)
+          ? `Orders marked Ready ${customFrom ? `from ${customFrom} ` : ''}${customTo ? `to ${customTo} ` : ''}against the delivery date you chose.`
+          : 'Orders marked Ready, against the delivery date the Store Manager chose.'}</p>
       </div>
+      {own ? (
+        <div className="lead-time-range" style={{ marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <select value={scope} onChange={(event) => setScope(event.target.value)} aria-label="Lead-time period">
+            <option value="all">All time</option>
+            <option value="custom">Custom date range</option>
+          </select>
+          {scope === 'custom' ? (
+            <>
+              <input type="date" value={customFrom} max={customTo || undefined} onChange={(event) => setCustomFrom(event.target.value)} aria-label="Lead-time from" />
+              <span>→</span>
+              <input type="date" value={customTo} min={customFrom || undefined} onChange={(event) => setCustomTo(event.target.value)} aria-label="Lead-time to" />
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 
-  const label = mode === 'own' ? 'Lead-Time Performance' : 'Store Lead-Time Performance';
+  const label = mode === 'own' ? 'Lead-Time Performance' : 'Store Manager Lead-Time Performance';
   if (failed) return <div className="os-card lead-time-panel" aria-label={label}>{head}<p className="os-card-body" style={{ color: '#8a3520' }}>Lead-time performance could not be loaded.</p></div>;
   if (!data) return <div className="os-card lead-time-panel" aria-label={label}>{head}<p className="os-card-body" style={{ color: '#8a7a6a' }}>Loading…</p></div>;
 
@@ -61,7 +87,7 @@ export default function LeadTimePerformance({ mode = 'own', from = '', to = '' }
   }
 
   return (
-    <div className="os-card lead-time-panel" aria-label="Store Lead-Time Performance">
+    <div className="os-card lead-time-panel" aria-label="Store Manager Lead-Time Performance">
       {head}
       <div className="os-card-body" style={{ overflowX: 'auto' }}>
         <table className="lead-time-table">

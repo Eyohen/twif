@@ -112,8 +112,10 @@ Then("the Lekki row should match the stores' figures from the server", async fun
   const lekki = data.stores.find((entry) => entry.store === 'lekki');
   expect(lekki.ready).toBeGreaterThan(0);
   expect(lekki.delayed).toBeGreaterThan(0);
-  const cells = await this.page.locator('.lead-time-table tbody tr', { hasText: lekki.name }).first().locator('td').allInnerTexts();
-  expect(cells.slice(1)).toEqual([String(lekki.ready), String(lekki.onTime), String(lekki.delayed), `${lekki.onTimePercent}%`, `${lekki.delayedPercent}%`]);
+  // The panel is refreshed when the dates change, so wait for the figures to arrive.
+  const row = this.page.locator('.lead-time-table tbody tr', { hasText: lekki.name }).first();
+  await expect.poll(async () => (await row.locator('td').allInnerTexts()).slice(1), { timeout: 15000 })
+    .toEqual([String(lekki.ready), String(lekki.onTime), String(lekki.delayed), `${lekki.onTimePercent}%`, `${lekki.delayedPercent}%`]);
 });
 Then('the on-time and delayed percentages should add up to 100 for stores with orders', async function () {
   const { data } = await stats(this, 'Owner');
@@ -158,3 +160,69 @@ Then("its figures should match the Owner's figures for Lekki", async function ()
 
 When('the {word} asks for the lead-time statistics', async function (role) { this.attempt = { status: () => 0 }; const r = await stats(this, role); this.attempt = { status: () => r.status }; });
 When('the {word} {word} asks for the lead-time statistics', async function (a, b) { const r = await stats(this, `${a} ${b}`); this.attempt = { status: () => r.status }; });
+
+const ownPanel = (world) => world.page.locator('.lead-time-panel[aria-label="Lead-Time Performance"]');
+const ownFigures = async (world) => {
+  const values = await ownPanel(world).locator('.lead-time-card strong').allInnerTexts();
+  return { ready: values[0], onTime: values[1], delayed: values[2], onTimePercent: values[3], delayedPercent: values[4] };
+};
+const settle = async (world) => { await expect(ownPanel(world).locator('.lead-time-card').first()).toBeVisible({ timeout: 15000 }); };
+
+When('I choose a custom lead-time range from today to today', async function () {
+  const panel = ownPanel(this);
+  await panel.getByLabel('Lead-time period').selectOption('custom');
+  await panel.getByLabel('Lead-time from').fill(dayFromNow(0));
+  await panel.getByLabel('Lead-time to').fill(dayFromNow(0));
+  this.ltRange = { from: dayFromNow(0), to: dayFromNow(0) };
+});
+When('I choose a custom lead-time range in January 2020', async function () {
+  const panel = ownPanel(this);
+  await panel.getByLabel('Lead-time period').selectOption('custom');
+  await panel.getByLabel('Lead-time from').fill('2020-01-01');
+  await panel.getByLabel('Lead-time to').fill('2020-01-31');
+  this.ltRange = { from: '2020-01-01', to: '2020-01-31' };
+});
+When('I choose all time for the lead-time figures', async function () {
+  await ownPanel(this).getByLabel('Lead-time period').selectOption('all');
+  this.ltRange = {};
+});
+const percent = (value) => (value === null || value === undefined ? '—' : `${value}%`);
+const matchServer = async (world) => {
+  const { data } = await stats(world, 'Store Manager', world.ltRange || {});
+  await expect(ownPanel(world).locator('.lead-time-card strong').first()).toHaveText(String(data.total.ready), { timeout: 15000 });
+  expect(await ownFigures(world)).toEqual({
+    ready: String(data.total.ready), onTime: String(data.total.onTime), delayed: String(data.total.delayed),
+    onTimePercent: percent(data.total.onTimePercent), delayedPercent: percent(data.total.delayedPercent),
+  });
+  return data;
+};
+Then('the lead-time figures should match the server for that range and count at least one delayed order', async function () {
+  const data = await matchServer(this);
+  expect(data.total.delayed).toBeGreaterThan(0);
+});
+Then('the lead-time figures should show no orders and no percentages', async function () {
+  await expect(ownPanel(this).locator('.lead-time-card strong').first()).toHaveText('0', { timeout: 15000 });
+  expect(await ownFigures(this)).toEqual({ ready: '0', onTime: '0', delayed: '0', onTimePercent: '—', delayedPercent: '—' });
+});
+Then('the lead-time figures should match the server for all time', async function () { await matchServer(this); });
+
+Then('there should be a Store Manager Lead-Time Performance section with no filter of its own', async function () {
+  const panel = this.page.locator('.lead-time-panel[aria-label="Store Manager Lead-Time Performance"]');
+  await expect(panel).toBeVisible({ timeout: 20000 });
+  await expect(panel.locator('input[type="date"], select')).toHaveCount(0);
+});
+When('I set the report dates to January 2020', async function () {
+  const dates = this.page.locator('input[type="date"]');
+  await dates.nth(0).fill('2020-01-01');
+  await dates.nth(1).fill('2020-01-31');
+});
+When('I set the report dates from the start of this month to today', async function () {
+  const dates = this.page.locator('input[type="date"]');
+  await dates.nth(0).fill(`${dayFromNow(0).slice(0, 8)}01`);
+  await dates.nth(1).fill(dayFromNow(0));
+});
+Then('every store should show no orders ready', async function () {
+  const rows = this.page.locator('.lead-time-table tbody tr');
+  await expect(rows.first()).toBeVisible({ timeout: 20000 });
+  await expect.poll(async () => (await rows.locator('td:nth-child(2)').allInnerTexts()).every((value) => value.trim() === '0'), { timeout: 15000 }).toBe(true);
+});

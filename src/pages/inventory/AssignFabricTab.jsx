@@ -16,7 +16,9 @@ export default function AssignFabricTab({ onNavigate }) {
   const load = useCallback(async () => {
     try {
       const [invoiceResponse, fabricResponse] = await Promise.all([
-        api.get('/oms/invoices/sent'),
+        // Every order with an order sheet, not just the latest hundred invoices, so
+        // an older order still waiting for fabric is not missing from the list.
+        api.get('/oms/invoices/sent', { params: { production: true } }),
         api.get('/oms/fabrics'),
       ]);
       setInvoices(invoiceResponse.data?.data?.invoices || []);
