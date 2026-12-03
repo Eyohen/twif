@@ -81,3 +81,38 @@ Then('Accounts should list the first invoice above the newer one', async functio
   expect(positionOf(invoices, this.firstInvoiceNumber)).toBeGreaterThan(-1);
   expect(positionOf(invoices, this.firstInvoiceNumber)).toBeLessThan(positionOf(invoices, this.newerInvoiceNumber));
 });
+
+const listAs = async (world, role) => {
+  const client = await world.api(role);
+  const body = await (await client.get(`${API_URL}/oms/invoices/sent`)).json();
+  await client.dispose();
+  return body?.data?.invoices || [];
+};
+Then('the {string} should list the newer invoice above the first', async function (role) {
+  const invoices = await listAs(this, role);
+  expect(positionOf(invoices, this.newerInvoiceNumber), 'the newer invoice is missing from the list').toBeGreaterThan(-1);
+  expect(positionOf(invoices, this.firstInvoiceNumber), 'the first invoice is missing from the list').toBeGreaterThan(-1);
+  expect(positionOf(invoices, this.newerInvoiceNumber)).toBeLessThan(positionOf(invoices, this.firstInvoiceNumber));
+});
+Then('the {string} should list the first invoice above the newer one', async function (role) {
+  const invoices = await listAs(this, role);
+  expect(positionOf(invoices, this.firstInvoiceNumber)).toBeGreaterThan(-1);
+  expect(positionOf(invoices, this.firstInvoiceNumber)).toBeLessThan(positionOf(invoices, this.newerInvoiceNumber));
+});
+
+const rowOrder = async (world) => {
+  const rows = await world.page.locator('table tbody tr').allInnerTexts();
+  return {
+    first: rows.findIndex((text) => text.includes(world.firstInvoiceNumber)),
+    newer: rows.findIndex((text) => text.includes(world.newerInvoiceNumber)),
+  };
+};
+When('I sort the invoices by {string}', async function (label) {
+  await this.page.getByLabel('Sort invoices').selectOption({ label });
+});
+Then('the newer invoice should be listed above the first on the page', async function () {
+  await expect.poll(async () => { const { first, newer } = await rowOrder(this); return first > -1 && newer > -1 && newer < first; }, { timeout: 20000 }).toBe(true);
+});
+Then('the first invoice should be listed above the newer one on the page', async function () {
+  await expect.poll(async () => { const { first, newer } = await rowOrder(this); return first > -1 && newer > -1 && first < newer; }, { timeout: 20000 }).toBe(true);
+});

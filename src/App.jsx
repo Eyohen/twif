@@ -2341,6 +2341,7 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
   const knownStores = useStores();
   const [storeFilter, setStoreFilter] = useState('All');
   const [invoicePeriod, setInvoicePeriod] = useState('all');
+  const [invoiceSort, setInvoiceSort] = useState('Newest first');
   const [invoiceRange, setInvoiceRange] = useState(initialCustomRange);
   const sentInvoices = useMemo(() => {
     const inStore = seesEveryStore && storeFilter !== 'All'
@@ -2662,10 +2663,19 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
     const { scrollLeft, scrollWidth } = invoiceKpiRef.current;
     setActiveInvoiceKpiDot(Math.round(scrollLeft / (scrollWidth / INVOICE_KPI_COUNT)));
   };
+  // "Newest" follows the last payment-related update (a payment recorded, reviewed,
+  // flagged or cleared), the same as the Accountant's list. An order sheet or
+  // production change on the invoice does not move it.
+  const invoiceComparators = {
+    'Newest first': byRecentUpdate,
+    'Oldest first': (a, b) => -byRecentUpdate(a, b),
+    'Highest amount': (a, b) => toNumber(b.total) - toNumber(a.total),
+    'Lowest amount': (a, b) => toNumber(a.total) - toNumber(b.total),
+  };
   const filteredInvoices = sentInvoices.filter((invoice) => {
     const matchesSearch = `${invoice.invoiceNumber} ${invoice.customer} ${invoice.store} ${invoice.paymentStatus}`.toLowerCase().includes(search.toLowerCase());
     return matchesSearch && matchesInvoiceStatus(invoice, statusFilter);
-  });
+  }).sort(invoiceComparators[invoiceSort] || invoiceComparators['Newest first']);
   const total = sentInvoices.reduce((sum, invoice) => sum + toNumber(invoice.total), 0);
   const pending = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Pending Accounts');
   const flagged = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Flagged' || hasFlaggedPayment(invoice));
@@ -2895,6 +2905,11 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
             onTo={(to) => setInvoiceRange((current) => ({ ...current, to }))}
             periods={INVOICE_PERIODS}
           />
+          <label className="os-field" style={{ minWidth: 150 }}>
+            <select value={invoiceSort} onChange={(event) => setInvoiceSort(event.target.value)} aria-label="Sort invoices">
+              {Object.keys(invoiceComparators).map((name) => <option key={name}>{name}</option>)}
+            </select>
+          </label>
           {seesEveryStore ? (
             <label className="os-field" style={{ minWidth: 150 }}>
               <select value={storeFilter} onChange={(event) => setStoreFilter(event.target.value)} aria-label="Filter invoices by store">
