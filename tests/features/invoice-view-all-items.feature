@@ -13,3 +13,16 @@ Feature: The invoice view shows the whole order
       | Store Manager |
       | Owner         |
       | Administrator |
+
+  Scenario: The items fit the screen and end in a Total row
+    Given an invoice with three different items
+    When the Store Manager views that invoice
+    Then the items should total 190000
+    And the items should fit the screen without scrolling sideways
+
+  Scenario: The items still fit on a phone
+    Given an invoice with three different items
+    And the screen is as narrow as a phone
+    When the Store Manager views that invoice
+    Then the items should total 190000
+    And the items should fit the screen without scrolling sideways

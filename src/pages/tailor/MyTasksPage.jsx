@@ -2,7 +2,7 @@ import { orderedMeasurementEntries } from '../../utils/measurements';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CheckSquare, Clock, User, Package, ArrowRight, Play, CheckCircle, ChevronDown, ChevronUp, Calendar, Ruler, Image, Scissors, Filter } from 'lucide-react';
-import { worksOnJob, useDepartments, tailorFinishedAt, scoresForTailor, fabricEntryLabel, fabricRequirementOf, tailorDueDateOf, tailorDueDateFor } from '../../utils/oms';
+import { worksOnJob, useDepartments, tailorFinishedAt, scoresForTailor, fabricEntryLabel, fabricRequirementOf, tailorDueDateOf, tailorDueDateFor, tailorTiming } from '../../utils/oms';
 import { departmentConfig } from '../../config/departmentFields';
 import JobCommentThread from '../../components/oms/JobCommentThread';
 import Pagination from '../../components/oms/Pagination';
@@ -301,7 +301,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
           const myScores = scoresForTailor(order, tailorName);
           const performance = {
             timing: finishedAt && scopedDueDate ? {
-              late: finishedAt > new Date(`${scopedDueDate}T23:59:59`),
+              late: tailorTiming(finishedAt, scopedDueDate) === 'Delayed',
               at: finishedAt.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
               detail: `Due ${formatDue(scopedDueDate)}`,
             } : null,
@@ -363,7 +363,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                     <div className="task-performance">
                       {performance.timing ? (
                         <span className={`task-chip ${performance.timing.late ? 'is-late' : 'is-on-time'}`} title={performance.timing.detail}>
-                          {performance.timing.late ? 'Late' : 'On Time'} · marked ready {performance.timing.at}
+                          {performance.timing.late ? 'Delayed' : 'On Time'} · marked ready {performance.timing.at}
                         </span>
                       ) : null}
                       {performance.score !== undefined ? (
@@ -375,10 +375,17 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                   ) : null}
                 </div>
 
-                <span className="tailor-my-task-status" style={{
-                  fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 20,
-                  background: bg, color, border: `1px solid ${border}`, flexShrink: 0,
-                }}>{label}</span>
+                <span className="tailor-my-task-status-wrap" style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
+                  <span className="tailor-my-task-status" style={{
+                    fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 20,
+                    background: bg, color, border: `1px solid ${border}`, flexShrink: 0,
+                  }}>{label}</span>
+                  {/* Shown the moment the tailor marks their part ready, in the
+                      same words and colours as My Log. */}
+                  {performance.timing ? (
+                    <small className={`task-timing ${performance.timing.late ? 'is-late' : 'is-on-time'}`}>{performance.timing.late ? 'Delayed' : 'On Time'}</small>
+                  ) : null}
+                </span>
 
                 <button
                   type="button"

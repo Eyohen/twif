@@ -22,9 +22,16 @@ Then('the {string} filter should be selected', async function (tab) {
   expect(active.replace(/\d+\s*$/, '').trim()).toBe(tab);
 });
 
-Then('the list should say it is limited to the current month', async function () {
-  const month = new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  await expect(this.page.locator('.accounts-invoice-month')).toContainText(month);
+Then('the invoice period should read {string}', async function (label) {
+  await expect(this.page.getByText(label, { exact: true }).first()).toBeVisible({ timeout: 15000 });
+});
+Then("the Approved header count should equal the Approved filter's count", async function () {
+  const tab = await this.page.locator('.accounts-invoice-register nav button', { hasText: /^Approved\s*\d+$/ }).innerText();
+  const listed = Number(tab.match(/(\d+)\s*$/)[1]);
+  const client = await this.api('Accountant');
+  const invoices = (await (await client.get(`${API_URL}/oms/invoices/sent`)).json())?.data?.invoices || [];
+  await client.dispose();
+  expect(listed).toBe(invoices.filter((invoice) => invoice.accountApprovalStatus === 'Approved').length);
 });
 
 Then('the {string} inventory tab should be selected', async function (tab) {
@@ -37,18 +44,14 @@ Then('the {string} inventory tab should be selected', async function (tab) {
   for (const row of rows) expect(row).toMatch(/Low Stock/i);
 });
 
-Then('the Approved This Month header should match the invoices approved this month', async function () {
+Then('the Overview should have an Approved header with no month in its name', async function () {
+  const card = this.page.locator('.accounts-kpi', { hasText: 'Approved' }).first();
+  await expect(card).toBeVisible({ timeout: 20000 });
+  await expect(card).not.toContainText(/this month/i);
   const client = await this.api('Accountant');
   const invoices = (await (await client.get(`${API_URL}/oms/invoices/sent`)).json())?.data?.invoices || [];
   await client.dispose();
-  const now = new Date();
-  const expected = invoices.filter((invoice) => {
-    if (invoice.accountApprovalStatus !== 'Approved') return false;
-    const at = new Date(invoice.accountApprovedAt || invoice.createdAt);
-    return at.getFullYear() === now.getFullYear() && at.getMonth() === now.getMonth();
-  }).length;
-  const card = this.page.locator('.accounts-kpi', { hasText: 'Approved (This Month)' }).first();
-  await expect(card).toBeVisible({ timeout: 20000 });
+  const expected = invoices.filter((invoice) => invoice.accountApprovalStatus === 'Approved').length;
   expect(Number((await card.locator('strong').innerText()).trim())).toBe(expected);
 });
 
@@ -61,4 +64,11 @@ Then("the Total Approved count should equal the Approved filter's count", async 
   const header = Number((await this.page.locator('.accounts-invoice-kpis article', { hasText: 'Total Approved' }).locator('strong').innerText()).trim());
   const tab = await this.page.locator('.accounts-invoice-register nav button', { hasText: /^Approved\s*\d+$/ }).innerText();
   expect(header).toBe(Number(tab.match(/(\d+)\s*$/)[1]));
+});
+
+Then('every invoice listed should be Fully Paid or Partial Paid', async function () {
+  await expect(this.page.locator('.accounts-invoice-register nav button.active')).toHaveCount(1, { timeout: 15000 });
+  const rows = await this.page.locator('.accounts-invoice-table tbody tr').evaluateAll((trs) => trs.map((tr) => tr.innerText));
+  expect(rows.length, 'no invoices listed').toBeGreaterThan(0);
+  for (const row of rows) expect(row).toMatch(/Fully Paid|Paid|Partial Paid/);
 });

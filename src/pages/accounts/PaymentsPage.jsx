@@ -7,7 +7,20 @@ import PaymentDetailPage from './PaymentDetailPage';
 
 const KPI_COUNT = 5;
 const PAGE_SIZE = 8;
-const METHODS = ['Bank Transfer', 'Cash', 'Card', 'Check'];
+const METHODS = ['Bank Transfer', 'Cash', 'Card', 'POS', 'Check'];
+
+// Invoices store the method as it was picked ("Transfer", "Pos", "Cash"…), which
+// is not how the breakdown and the filter name it. Every payment is read through
+// here, so a record, the breakdown, the banner and the filter always agree.
+const methodName = (raw) => {
+  const key = String(raw || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+  if (['transfer', 'banktransfer', 'bank', 'wire'].includes(key)) return 'Bank Transfer';
+  if (key === 'cash') return 'Cash';
+  if (key === 'card') return 'Card';
+  if (key === 'pos') return 'POS';
+  if (['check', 'cheque'].includes(key)) return 'Check';
+  return raw ? String(raw) : '—';
+};
 
 // An invoice with no figure recorded counts as nothing received rather than as
 // a guess — the row itself says "not recorded".
@@ -56,7 +69,7 @@ export default function AccountsPaymentsPage({ sentInvoices = [], onInvoiceUpdat
       // "Not recorded" instead of being counted as money in the bank.
       received: amountReceived(invoice),
       total: invoicePayable(invoice),
-      method: invoice.paymentMethod || '—',
+      method: methodName(invoice.paymentMethod),
       status: invoice.paymentStatus === 'Fully Paid' ? 'Paid' : invoice.paymentStatus || 'Unpaid',
       elite: Number(invoice.eliteDiscountAmount || 0) > 0,
     };

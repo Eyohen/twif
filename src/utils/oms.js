@@ -200,6 +200,28 @@ export const paidPercent = (invoice) => {
 // invoice.total is already net of the elite discount and store credit — both
 // are applied once, when the invoice is raised — so this used to subtract
 // them a second time and undercount what was actually payable.
+// The Store Manager's lead time: On Time when the order was marked ready on or
+// before the delivery date they chose, Delayed when after it. Days are Lagos days
+// (the server works it out the same way). Nothing until it has been marked ready.
+export const leadTimeStatus = (deliveryDate, readyAt) => {
+  const due = String(deliveryDate || '').slice(0, 10);
+  const at = readyAt ? new Date(readyAt) : null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due) || !at || Number.isNaN(at.getTime())) return null;
+  const readyDay = new Date(at.getTime() + 3600000).toISOString().slice(0, 10);
+  return readyDay <= due ? 'On Time' : 'Delayed';
+};
+
+// On Time or Delayed for a tailor's job: when it was marked ready against the
+// date Production gave the tailor. Never the customer's delivery date, which is
+// the Store Manager's measure and is worked out separately.
+export const tailorTiming = (finishedAt, dueDate) => {
+  if (!finishedAt || !dueDate) return null;
+  const finished = new Date(finishedAt);
+  const due = new Date(`${String(dueDate).slice(0, 10)}T23:59:59`);
+  if (Number.isNaN(finished.getTime()) || Number.isNaN(due.getTime())) return null;
+  return finished <= due ? 'On Time' : 'Delayed';
+};
+
 export const invoicePayable = (invoice) => Math.max(0, toNumber(invoice?.total));
 
 // An invoice carries a payment status but no figure for what was handed over,

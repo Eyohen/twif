@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Clock, CheckCircle, Flag, DollarSign, FileText } from 'lucide-react';
-import { money, invoiceReviewLabel, amountReceived, amountOutstanding, formatMoment, byRecentUpdate, approvedThisMonth, filterByPeriod } from '../../utils/oms';
+import { money, invoiceReviewLabel, amountReceived, amountOutstanding, formatMoment, byRecentUpdate, filterByPeriod } from '../../utils/oms';
 import PeriodFilter, { DEFAULT_PERIODS, ALL_TIME, initialCustomRange } from '../../components/oms/PeriodFilter';
 import { Status } from '../../components/oms/Common';
 import InvoiceActionConfirmModal from '../../components/oms/InvoiceActionConfirmModal';
@@ -10,6 +10,9 @@ import ReviewInvoicePage from './ReviewInvoicePage';
 const KPI_COUNT = 5;
 const PAGE_SIZE = 8;
 const REJECTED_OR_FLAGGED = 'Rejected / Flagged';
+// Invoices with money paid on them, in full or in part: where Total Revenue comes from.
+const FULLY_OR_PARTIALLY_PAID = 'Fully / Partially Paid';
+const isPaidOrPartial = (invoice) => ['Fully Paid', 'Partial Paid'].includes(invoice.paymentStatus);
 
 // Today, This Week, This Month, This Year, All Time and a Custom range.
 const INVOICE_PERIODS = [DEFAULT_PERIODS[0], DEFAULT_PERIODS[2], DEFAULT_PERIODS[3], ['year', 'This Year'], ALL_TIME, DEFAULT_PERIODS[4]];
@@ -18,8 +21,9 @@ const INVOICE_PERIODS = [DEFAULT_PERIODS[0], DEFAULT_PERIODS[2], DEFAULT_PERIODS
 // the current month.
 const OVERVIEW_FILTERS = {
   'awaiting-review': { tab: 'Awaiting Review' },
-  'approved-month': { tab: 'Approved', monthOnly: true },
+  approved: { tab: 'Approved' },
   'rejected-flagged': { tab: REJECTED_OR_FLAGGED },
+  revenue: { tab: FULLY_OR_PARTIALLY_PAID },
   partial: { tab: 'Partial Paid' },
   all: { tab: 'All Invoices' },
 };
@@ -36,9 +40,6 @@ export default function AccountsInvoicesPage({ sentInvoices = [], onApproveInvoi
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState('All Invoices');
-  // Set by the Overview's "Approved (This Month)" header: only the invoices
-  // approved in the current calendar month, until another tab is chosen.
-  const [approvedMonthOnly, setApprovedMonthOnly] = useState(false);
   const [storeFilter, setStoreFilter] = useState('All Stores');
   const [sortOrder, setSortOrder] = useState('Newest first');
   const [currentPage, setCurrentPage] = useState(1);
@@ -67,8 +68,9 @@ export default function AccountsInvoicesPage({ sentInvoices = [], onApproveInvoi
     const status = statusOf(invoice);
     const inChosenTab = tab === 'All Invoices' || status === tab || invoice.paymentStatus === tab
       || (tab === 'Flagged' && isFlaggedStatus(status))
+      || (tab === FULLY_OR_PARTIALLY_PAID && isPaidOrPartial(invoice))
       || (tab === REJECTED_OR_FLAGGED && (status === 'Rejected' || isFlaggedStatus(status)));
-    return inChosenTab && !(approvedMonthOnly && !approvedThisMonth(invoice));
+    return inChosenTab;
   };
 
   const filtered = useMemo(() => {
@@ -86,7 +88,7 @@ export default function AccountsInvoicesPage({ sentInvoices = [], onApproveInvoi
       const matchesStore = storeFilter === 'All Stores' || invoice.store === storeFilter;
       return matchesSearch && matchesTab && matchesStore;
     }).sort(comparators[sortOrder] || comparators['Newest first']);
-  }, [invoices, search, tab, storeFilter, sortOrder, approvedMonthOnly]);
+  }, [invoices, search, tab, storeFilter, sortOrder]);
 
   const exportCsv = () => {
     const header = ['Invoice', 'Customer', 'Store', 'Amount', 'Received', 'Payment', 'Status', 'Submitted', 'By'];
@@ -133,7 +135,6 @@ export default function AccountsInvoicesPage({ sentInvoices = [], onApproveInvoi
     const wanted = OVERVIEW_FILTERS[requestedFilter];
     if (!wanted) return;
     setTab(wanted.tab);
-    setApprovedMonthOnly(Boolean(wanted.monthOnly));
     setCurrentPage(1);
     const next = new URLSearchParams(searchParams);
     next.delete('filter');
@@ -243,21 +244,16 @@ export default function AccountsInvoicesPage({ sentInvoices = [], onApproveInvoi
             ['Partial Paid', invoices.filter((i) => i.paymentStatus === 'Partial Paid').length],
             ['Approved', approved.length],
             ['Fully Paid', invoices.filter((i) => i.paymentStatus === 'Fully Paid').length],
+            [FULLY_OR_PARTIALLY_PAID, invoices.filter(isPaidOrPartial).length],
             ['Flagged', flagged.length],
             ['Rejected', invoices.filter((i) => statusOf(i) === 'Rejected').length],
             [REJECTED_OR_FLAGGED, invoices.filter((i) => statusOf(i) === 'Rejected' || isFlaggedStatus(statusOf(i))).length],
           ].map(([label, count]) => (
-            <button className={tab === label ? 'active' : ''} onClick={() => { setTab(label); setApprovedMonthOnly(false); setCurrentPage(1); }} key={label}>
+            <button className={tab === label ? 'active' : ''} onClick={() => { setTab(label); setCurrentPage(1); }} key={label}>
               {label}<b>{count}</b>
             </button>
           ))}
         </nav>
-        {approvedMonthOnly ? (
-          <p className="accounts-invoice-month" role="status">
-            Showing invoices approved in {new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}.{' '}
-            <button type="button" onClick={() => setApprovedMonthOnly(false)}>Show all approved</button>
-          </p>
-        ) : null}
         <div className="accounts-invoice-table">
           <table>
             <thead>

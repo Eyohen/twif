@@ -36,7 +36,7 @@ Given('an invoice for {int} that nothing has been paid against', async function 
   await client.dispose();
 
   const raised = invoices.find((invoice) => invoice.customer === this.customerName);
-  expect(raised, 'the invoice never reached the register').toBeTruthy();
+  expect(raised, `the invoice never reached the register: asked for ${this.customerName}, got ${invoices.length} invoices, newest ${JSON.stringify(invoices.slice(0, 3).map((invoice) => [invoice.invoiceNumber, invoice.customer, invoice.createdAt]))}, send answered ${response.status()} ${JSON.stringify(body).slice(0, 200)}`).toBeTruthy();
   this.invoiceNumber = raised.invoiceNumber;
 });
 

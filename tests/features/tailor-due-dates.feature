@@ -34,7 +34,7 @@ Feature: The tailor's due date is Production's own, apart from the delivery date
     And the tailor marks their department ready through the API
     And I am signed in as the Tailor
     And I open the My Tasks page
-    Then the job should read "Late"
+    Then the job should read "Delayed"
 
   Scenario: A due date after the delivery date reads On Time when met
     Given an approved order whose only department is the tailor's, which the tailor has started

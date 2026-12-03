@@ -72,7 +72,8 @@ Then('I should see the design notes on the Assign Fabric page', async function (
 
 When('I choose some fabric for the garment and release it', async function () {
   const picker = this.page.getByLabel('Add fabric for Fabric test suit');
-  const option = picker.locator('option:not([disabled])').nth(1);
+  // A fabric from stock: not the blank entry, nor Client or Private Supplied.
+  const option = picker.locator('option:not([disabled]):not([value=""]):not([value^="__"])').first();
   await expect(option, 'no fabric with stock to choose').toHaveCount(1);
   await picker.selectOption(await option.getAttribute('value'));
   await this.page.getByLabel(/How much .* this garment needs/).fill('0.01');

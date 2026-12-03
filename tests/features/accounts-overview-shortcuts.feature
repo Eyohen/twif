@@ -13,17 +13,19 @@ Feature: The Accountant's Overview headers lead to the matching filtered page
       | Rejected / Flagged    | Rejected / Flagged |
       | Partial Payments      | Partial Paid       |
       | Total Invoiced        | All Invoices       |
+      | Total Revenue         | Fully / Partially Paid |
 
-  Scenario: Approved (This Month) opens the approved invoices of the current month
+  Scenario: Approved opens every approved invoice, whenever it was approved
     Given I am signed in as the Accountant
-    When I click the "Approved (This Month)" header on the Overview
+    When I click the "Approved" header on the Overview
     Then I should be on the Accounts Invoices page
     And the "Approved" filter should be selected
-    And the list should say it is limited to the current month
+    And the invoice period should read "All Time"
+    And the Approved header count should equal the Approved filter's count
 
-  Scenario: The Approved (This Month) header counts only this month's approvals
+  Scenario: The Approved header is not labelled as this month's
     Given I am signed in as the Accountant
-    Then the Approved This Month header should match the invoices approved this month
+    Then the Overview should have an Approved header with no month in its name
 
   Scenario: Inventory Alerts opens Inventory on the Low Stock tab
     Given I am signed in as the Accountant
@@ -36,3 +38,9 @@ Feature: The Accountant's Overview headers lead to the matching filtered page
     When I open the Invoices page
     Then there should be a "Total Approved" header and no "Approved Today" header
     And the Total Approved count should equal the Approved filter's count
+
+  Scenario: Total Revenue lists only invoices that are fully or partially paid
+    Given I am signed in as the Accountant
+    When I click the "Total Revenue" header on the Overview
+    Then I should be on the Accounts Invoices page
+    And every invoice listed should be Fully Paid or Partial Paid

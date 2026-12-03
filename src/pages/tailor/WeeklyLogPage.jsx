@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle, Clock, BarChart2, TrendingUp, Calendar, ChevronLeft, ChevronRight, HelpCircle, Award } from 'lucide-react';
 import { Status } from '../../components/oms/Common';
-import { worksOnJob, LOG_PERIODS, periodWindow, todayIso } from '../../utils/oms';
+import { worksOnJob, LOG_PERIODS, periodWindow, todayIso, tailorTiming } from '../../utils/oms';
 import { api } from '../../lib/api';
 import { MyTargetCard, TargetHistory, useMyTargetWeeks } from '../../components/oms/TailorTargets';
 import WeekLogDetails from '../../components/oms/WeekLogDetails';
@@ -276,6 +276,11 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
                       <td style={{ padding: '12px 14px', fontSize: 13, color: '#5a4e42' }}>{order.items.map((line) => line.item).filter(Boolean).join(', ')}</td>
                       <td style={{ padding: '12px 14px', fontSize: 13, color: '#8a7a6a' }}>
                         {new Date(order.completedAt || now).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                        {/* Against the date Production gave this tailor, not the customer's. */}
+                        {(() => {
+                          const timing = tailorTiming(finishedBy(order), order.dueDate);
+                          return timing ? <strong className={`task-timing ${timing === 'Delayed' ? 'is-late' : 'is-on-time'}`} style={{ marginLeft: 8 }}>{timing}</strong> : null;
+                        })()}
                       </td>
                       <td style={{ padding: '12px 14px' }}><Status>Completed</Status></td>
                     </tr>

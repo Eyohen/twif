@@ -33,8 +33,9 @@ Given('a newer invoice is raised afterwards', async function () {
   const body = await response.json();
   expect(response.ok() || String(body?.message || '').startsWith('Invoice saved'), JSON.stringify(body)).toBe(true);
   await client.dispose();
-  const raised = (await register(this)).find((invoice) => invoice.customer === name);
-  expect(raised, 'the newer invoice never reached the register').toBeTruthy();
+  const listed = await register(this);
+  const raised = listed.find((invoice) => invoice.customer === name);
+  expect(raised, `the newer invoice never reached the register: asked for ${name}, got ${listed.length}, newest ${JSON.stringify(listed.slice(0, 3).map((invoice) => [invoice.invoiceNumber, invoice.customer, invoice.createdAt, invoice.paymentUpdatedAt]))}, send answered ${response.status()} ${JSON.stringify(body).slice(0, 200)}`).toBeTruthy();
   this.newerInvoiceNumber = raised.invoiceNumber;
   await new Promise((resolve) => setTimeout(resolve, 1100));
 });

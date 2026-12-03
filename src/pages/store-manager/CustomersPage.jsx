@@ -16,9 +16,10 @@ const KPI_COUNT = 4;
 
 const SORT_OPTIONS = ['Newest first', 'Oldest first', 'Name (A–Z)', 'Name (Z–A)'];
 
-// Where a customer exists: RTW is this platform, Shopify is the online store, and
-// someone in both (matched by phone or email) reads RTW/Bespoke.
-const SOURCE_LABELS = { rtw: 'RTW', shopify: 'Shopify', both: 'RTW/Bespoke' };
+// Where a customer exists: Bespoke is this platform (twif), Shopify is the online
+// store, and someone in both (matched by phone or email) reads Bespoke/Shopify.
+// The keys are what the server sends; only the wording on screen is changed.
+const SOURCE_LABELS = { rtw: 'Bespoke', shopify: 'Shopify', both: 'Bespoke/Shopify' };
 const SOURCE_COLOURS = { rtw: ['#f3ede5', '#5a4e42'], shopify: ['#e3f1e8', '#2a7d4f'], both: ['#e8eef8', '#2f4f8a'] };
 function SourceBadge({ source }) {
   const key = SOURCE_LABELS[source] ? source : 'rtw';

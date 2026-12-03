@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { API_URL } from '../support/world.js';
 import { webhook } from './customer-phone-match.step.js';
 
-const KEYS = { RTW: 'rtw', Shopify: 'shopify', 'RTW/Bespoke': 'both' };
+const KEYS = { Bespoke: 'rtw', Shopify: 'shopify', 'Bespoke/Shopify': 'both' };
 const seven = () => String(Math.floor(Math.random() * 9000000) + 1000000);
 
 const listed = async (world) => {

@@ -57,3 +57,39 @@ Then('that task should not read {string}', async function (text) {
   await expect(card(this).locator('.task-performance')).toHaveCount(0);
   expect(text).toBeTruthy();
 });
+
+When('the tailor starts it through the API', async function () {
+  const tailor = await this.api('Tailor');
+  const response = await tailor.patch(`${API_URL}/oms/tracking/order-sheet/${this.perfToken}`, { data: { status: 'In Progress' } });
+  expect(response.ok(), JSON.stringify(await response.json().catch(() => ({})))).toBe(true);
+  await tailor.dispose();
+});
+
+Then('that task should show no On Time or Delayed status', async function () {
+  await expect(card(this)).toBeVisible({ timeout: 20000 });
+  await expect(card(this).locator('.task-timing')).toHaveCount(0);
+});
+
+When('the tailor marks that task ready on the page', async function () {
+  await expect(card(this)).toBeVisible({ timeout: 20000 });
+  await card(this).locator('.tailor-my-task-heading').click();
+  await card(this).getByRole('button', { name: 'Mark Ready' }).click();
+  await this.page.getByRole('button', { name: /Yes, Mark Ready/ }).click();
+});
+
+const colourOf = { green: 'rgb(42, 125, 79)', red: 'rgb(194, 69, 58)' };
+Then('the status beside that task\'s Ready tag should read {string} in {word}', async function (status, colour) {
+  // No reload: the page is left as it is after the tap.
+  const tag = card(this).locator('.tailor-my-task-status-wrap .task-timing');
+  await expect(tag).toHaveText(status, { timeout: 15000 });
+  await expect(tag).toHaveCSS('color', colourOf[colour]);
+  await expect(card(this).locator('.tailor-my-task-status')).toHaveText('Ready');
+});
+
+Then('the completed job should read {string} in {word} beside its completion date', async function (status, colour) {
+  const row = this.page.locator('tbody tr', { hasText: this.perfCustomer });
+  await expect(row).toBeVisible({ timeout: 20000 });
+  const tag = row.locator('.task-timing');
+  await expect(tag).toHaveText(status);
+  await expect(tag).toHaveCSS('color', colourOf[colour]);
+});

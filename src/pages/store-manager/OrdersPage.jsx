@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Clock, Package, CheckCircle, AlertCircle, Search, ChevronRight, Eye, Plus, FileText } from 'lucide-react';
-import { useStores, money, invoiceApprovalStatus, amountReceived, formatMoment, daysUntilDue, dueDateLabel, toNumber, filterByPeriod } from '../../utils/oms';
+import { useStores, money, invoiceApprovalStatus, amountReceived, formatMoment, daysUntilDue, dueDateLabel, toNumber, filterByPeriod, leadTimeStatus } from '../../utils/oms';
 import PeriodFilter, { ALL_TIME, DEFAULT_PERIODS, initialCustomRange } from '../../components/oms/PeriodFilter';
 import { api } from '../../lib/api';
 import { Status } from '../../components/oms/Common';
@@ -22,6 +22,12 @@ const approvedWithoutPayment = (order) => Boolean(order.job?.productionOverride)
 const isPaidOrPart = (order) => ['Fully Paid', 'Paid', 'Partial Paid'].includes(order.paymentStatus) || approvedWithoutPayment(order);
 // When production marked the order ready. Orders finished before that moment
 // was recorded fall back to the last time the sheet changed.
+// On Time / Delayed under the Marked Ready date, once the order has been marked ready.
+const leadTimeOf = (order) => leadTimeStatus(order.job?.delivery || order.deliveryDate, readyOn(order));
+const LeadTime = ({ order }) => {
+  const status = leadTimeOf(order);
+  return status ? <div className={`lead-time ${status === 'Delayed' ? 'is-delayed' : 'is-on-time'}`} style={{ marginTop: 2 }}>{status}</div> : null;
+};
 const readyOn = (order) => (READY_STATES.includes(order.job?.status) ? (order.job.readyAt || order.job.updatedAt || null) : null);
 const shortDate = (value) => (value ? new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 
@@ -375,6 +381,7 @@ export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, 
                   </td>
                   <td style={{ padding: '12px 14px', fontSize: 13, color: '#5a4e42', whiteSpace: 'nowrap' }}>
                     {shortDate(readyOn(order))}
+                    <LeadTime order={order} />
                   </td>
                   <td style={{ padding: '12px 14px', fontSize: 13, color: '#5a4e42' }}>
                     {createdOn(order)}
@@ -458,6 +465,7 @@ export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, 
                   <div>
                     <div style={{ fontSize: 11, fontWeight: 700, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Marked Ready</div>
                     <div style={{ fontSize: 12, color: '#1a1611', marginTop: 2 }}>{shortDate(readyOn(order))}</div>
+                    <LeadTime order={order} />
                   </div>
                 ) : null}
                 {showStore ? (

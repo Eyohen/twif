@@ -40,3 +40,17 @@ Feature: Total Revenue is what was received, Total Invoice is what was invoiced
     Given I am signed in as the Accountant
     Then the Overview headers should include Total Revenue
     And the Overview headers should scroll sideways
+
+  Scenario Outline: The <role> Overview and Reports give the same figures for the same period
+    Then the <role> Overview figures should match the Reports from the start of the year to today
+
+    Examples:
+      | role          |
+      | Accountant    |
+      | Owner         |
+      | Administrator |
+
+  Scenario: The Owner's Overview shows the same Total Invoice and Total Revenue as the Reports
+    Given I am signed in as the Owner
+    When I choose "This Month" on the Overview
+    Then the Overview's Total Invoice and Total Revenue should match the Reports for this month

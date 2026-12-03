@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import LeadTimePerformance from '../../components/oms/LeadTimePerformance';
 import { FileText, Package, Bell, TrendingUp, Clock, CheckCircle, AlertCircle } from 'lucide-react';
 import { isOrder, invoiceApprovalStatus, isFullyPaid, filterByPeriod, addDaysIso, todayIso, money, toNumber } from '../../utils/oms';
 import { api } from '../../lib/api';
@@ -140,6 +141,9 @@ export default function StoreManagerOverviewPage({ sentInvoices = [], production
           </div>
         </article>
       </section>
+
+      {/* This store's own figures only: the server answers for the signed-in Store Manager's store. */}
+      <LeadTimePerformance mode="own" />
 
       <section className="store-overview-bottom-grid">
         <article className="store-overview-panel upcoming-deliveries">

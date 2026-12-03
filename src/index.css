@@ -11552,3 +11552,53 @@ tbody tr td { border-bottom: 1px solid #f0ece6; }
 .shopify-totals { display: grid; gap: 4px; font-size: 13px; color: #1a1611; }
 .shopify-totals > div { display: flex; justify-content: space-between; }
 .shopify-totals .is-total { font-weight: 700; border-top: 1px solid #ece4d8; padding-top: 6px; margin-top: 2px; }
+
+
+/* Store Manager invoice details: the Items fit the width, with a Total row. */
+.invoice-lines { display: grid; font-size: 13px; }
+.invoice-lines-head,
+.invoice-lines-row { display: grid; grid-template-columns: minmax(0, 1fr) 48px minmax(84px, auto) minmax(96px, auto); gap: 10px; align-items: start; }
+.invoice-lines-head { padding: 0 0 8px; color: #777; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+.invoice-lines-head span:nth-child(3), .invoice-lines-head span:nth-child(4),
+.invoice-lines-row .il-rate, .invoice-lines-row .il-amount { text-align: right; }
+.invoice-lines-row { padding: 10px 0; border-top: 1px solid #f3ede5; }
+.invoice-lines-row .il-item { min-width: 0; overflow-wrap: anywhere; }
+.invoice-lines-row .il-item small { display: block; margin-top: 2px; color: #8a7a6a; font-size: 12px; font-weight: 400; }
+.invoice-lines-row .il-amount { font-weight: 700; }
+.invoice-lines-row em { display: none; font-style: normal; }
+.invoice-lines-total, .invoice-lines-note { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0 2px; border-top: 2px solid #1a1611; font-weight: 800; font-size: 14px; }
+.invoice-lines-note { border-top: 1px solid #f3ede5; margin-top: 8px; padding-top: 8px; font-size: 12px; font-weight: 600; color: #8a7a6a; }
+@media (max-width: 560px) {
+  .invoice-lines-head { display: none; }
+  .invoice-lines-row { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 4px; }
+  .invoice-lines-row .il-item { grid-column: 1 / -1; }
+  .invoice-lines-row .il-qty, .invoice-lines-row .il-rate { color: #8a7a6a; font-size: 12px; text-align: left; }
+  .invoice-lines-row .il-qty em, .invoice-lines-row .il-rate em { display: inline; margin-right: 4px; }
+  .invoice-lines-row .il-qty { grid-column: 1; }
+  .invoice-lines-row .il-rate { grid-column: 2; }
+  .invoice-lines-row .il-amount { grid-column: 3; }
+}
+
+/* On Time / Delayed beside a tailor's Ready status and completion date. */
+.task-timing { font-size: 11.5px; font-weight: 700; }
+.task-timing.is-on-time { color: #2a7d4f; }
+.task-timing.is-late { color: #c2453a; }
+
+/* Store Manager lead time under the Marked Ready date. */
+.lead-time { font-size: 12px; font-weight: 700; }
+.lead-time.is-on-time { color: #2a7d4f; }
+.lead-time.is-delayed { color: #c2453a; }
+
+/* Lead-time performance (Store Manager Overview, Owner and Admin Reports). */
+.lead-time-panel .lead-time-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.lead-time-card { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid #eee5da; border-radius: 10px; background: #faf7f3; }
+.lead-time-card strong { font-size: 22px; color: #1a1611; }
+.lead-time-card span { font-size: 12px; color: #8a7a6a; font-weight: 600; }
+.lead-time-card.is-on-time strong { color: #2a7d4f; }
+.lead-time-card.is-delayed strong { color: #c2453a; }
+.lead-time-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.lead-time-table th { text-align: left; padding: 9px 12px; font-size: 11px; color: #8a7a6a; text-transform: uppercase; letter-spacing: 0.06em; background: #faf7f3; border-bottom: 1px solid #eee5da; }
+.lead-time-table td { padding: 10px 12px; border-bottom: 1px solid #f3ede5; }
+.lead-time-table tfoot td { font-weight: 800; border-top: 2px solid #1a1611; border-bottom: none; }
+.lead-time-table .is-on-time { color: #2a7d4f; font-weight: 700; }
+.lead-time-table .is-delayed { color: #c2453a; font-weight: 700; }

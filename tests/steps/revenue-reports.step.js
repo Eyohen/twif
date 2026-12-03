@@ -3,7 +3,8 @@ import { expect } from '@playwright/test';
 import { API_URL } from '../support/world.js';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-const utcDay = () => new Date().toISOString().slice(0, 10);
+// A day is the day in Lagos (UTC+1), the same on every page that reports a period.
+const utcDay = () => new Date(Date.now() + 3600000).toISOString().slice(0, 10);
 const monthStart = () => `${utcDay().slice(0, 8)}01`;
 
 const summaryFor = async (world, from, to) => {
@@ -96,7 +97,7 @@ Then('Total Revenue should show the payments received this month', async functio
 
 Then('the Overview headers should include Total Revenue', async function () {
   await expect(this.page.locator('.accounts-kpi', { hasText: 'Total Revenue' })).toBeVisible({ timeout: 20000 });
-  for (const label of ['Awaiting Review', 'Approved (This Month)', 'Rejected / Flagged', 'Partial Payments', 'Total Invoiced', 'Inventory Alerts']) {
+  for (const label of ['Awaiting Review', 'Approved', 'Rejected / Flagged', 'Partial Payments', 'Total Invoiced', 'Inventory Alerts']) {
     await expect(this.page.locator('.accounts-kpi', { hasText: label }).first()).toBeAttached();
   }
 });
@@ -104,4 +105,32 @@ Then('the Overview headers should scroll sideways', async function () {
   const overflow = await this.page.locator('.accounts-kpis').evaluate((node) => ({ wide: node.scrollWidth, shown: node.clientWidth, style: getComputedStyle(node).overflowX }));
   expect(overflow.wide).toBeGreaterThan(overflow.shown);
   expect(['auto', 'scroll']).toContain(overflow.style);
+});
+
+// The Overview and the Reports must give the same figures for the same period.
+Then('the {word} Overview figures should match the Reports from the start of the year to today', async function (role) {
+  const name = role === 'Administrator' ? 'Administrator' : role;
+  const from = `${utcDay().slice(0, 4)}-01-01`;
+  const client = await this.api(name);
+  const figures = (await (await client.get(`${API_URL}/oms/stats/period-figures`, { params: { from, to: utcDay() } })).json()).data.current;
+  const report = (await (await client.get(`${API_URL}/oms/reports/end-of-period`, { params: { from, to: utcDay() } })).json()).data.report.summary;
+  await client.dispose();
+  expect(figures.totalInvoiced).toBe(report.totalInvoiced);
+  expect(figures.totalRevenue).toBe(report.totalRevenue);
+  expect(figures.invoiceCount).toBe(report.invoiceCount);
+});
+
+When('I choose {string} on the Overview', async function (label) {
+  await this.page.locator('.owner-period-filter').getByRole('button', { name: label, exact: true }).click();
+});
+const overviewCard = async (page, label) => {
+  const card = page.locator('.owner-kpis > *', { has: page.getByText(label, { exact: true }) }).first();
+  await expect(card).not.toContainText('…', { timeout: 20000 });
+  const text = await card.innerText();
+  return Number(String(text.match(/₦\s?([\d,]+(?:\.\d+)?)/)?.[1] || 'NaN').replaceAll(',', ''));
+};
+Then("the Overview's Total Invoice and Total Revenue should match the Reports for this month", async function () {
+  const summary = await summaryFor(this, monthStart(), utcDay());
+  expect(await overviewCard(this.page, 'Total Invoice')).toBe(Math.round(summary.totalInvoiced));
+  expect(await overviewCard(this.page, 'Total Revenue')).toBe(Math.round(summary.totalRevenue));
 });

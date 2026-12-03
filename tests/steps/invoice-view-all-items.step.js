@@ -51,11 +51,35 @@ Then('all three items should be listed on it', async function () {
   const panel = this.page.locator('.invoice-items');
   await expect(panel).toBeVisible();
   for (const name of this.multiItems) await expect(panel).toContainText(name);
-  await expect(panel.locator('tbody tr')).toHaveCount(3);
+  await expect(panel.locator('.invoice-lines-row')).toHaveCount(3);
 });
 
 Then('the header should name every item and count all the pieces', async function () {
   const hero = this.page.locator('.store-order-hero');
   for (const name of this.multiItems) await expect(hero).toContainText(name);
   await expect(hero).toContainText('4 pieces');
+});
+
+Then('the items should total {int}', async function (amount) {
+  const total = this.page.locator('.invoice-lines-total');
+  await expect(total).toContainText('Total');
+  await expect(total).toContainText(`₦${amount.toLocaleString('en-NG')}`);
+});
+
+When('the screen is as narrow as a phone', async function () {
+  await this.page.setViewportSize({ width: 390, height: 800 });
+});
+
+Then('the items should fit the screen without scrolling sideways', async function () {
+  const fit = await this.page.locator('.invoice-lines').evaluate((node) => {
+    let parent = node;
+    const widest = [node, ...node.querySelectorAll('*')].reduce((max, element) => Math.max(max, element.getBoundingClientRect().right), 0);
+    // Nothing inside the list reaches past the screen, and no ancestor scrolls sideways.
+    const scrolls = [];
+    while (parent && parent !== document.body) { if (parent.scrollWidth > parent.clientWidth + 1) scrolls.push(parent.className); parent = parent.parentElement; }
+    return { widest, screen: window.innerWidth, scrolls, page: document.documentElement.scrollWidth };
+  });
+  expect(fit.widest).toBeLessThanOrEqual(fit.screen);
+  expect(fit.page).toBeLessThanOrEqual(fit.screen + 1);
+  expect(fit.scrolls).toEqual([]);
 });

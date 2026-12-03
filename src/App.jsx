@@ -23,6 +23,7 @@ import ShopifyOrdersPage from './pages/owner/ShopifyOrdersPage';
 import DepartmentsPage from './pages/owner/DepartmentsPage';
 import InventoryManagerOverviewPage from './pages/inventory/OverviewPage';
 import InventoryListPage from './pages/inventory/InventoryListPage';
+import LeadTimePerformance from './components/oms/LeadTimePerformance';
 import InventoryAssignFabricTab from './pages/inventory/AssignFabricTab';
 import { roles, inventoryCategories, navByRole, accountTypeByRole } from './config/oms';
 import { Stat, Status, SectionHeader } from './components/oms/Common';
@@ -41,7 +42,7 @@ import {
   mergeJobsByInvoice, classNames, isAwaitingPayment, isFullyPaid, paidPercent, DEFAULT_RELEASE_PERCENT,
   worksOnJob, jobTailors, averageScore, byRecentUpdate,
   invoiceDocumentPayload, PERIOD_OPTIONS, filterByPeriod, periodTrend, isEliteCustomer,
-  periodWindow, previousWindow, withinWindow, changeAgainst, changeLabel, LOG_PERIODS, paymentsRecordedIn, lineDiscountAmount, approvedThisMonth, fabricEntryLabel, fabricRequirementOf,
+  periodWindow, previousWindow, withinWindow, changeAgainst, changeLabel, LOG_PERIODS, paymentsRecordedIn, lineDiscountAmount, fabricEntryLabel, fabricRequirementOf,
   amountReceived, invoicePayable, formatMoment, CUSTOMER_TRACKING_STEPS,
   fitNoteFromOrderSheet, orderNoteFromOrderSheet,
   openDocumentTab, presentInvoiceDocument, downloadInvoicePdf as saveInvoicePdf,
@@ -346,12 +347,24 @@ function AccountsOverview({ sentInvoices = [], onApproveInvoice, onInvoiceUpdate
   const pending = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Pending Accounts');
   // "This Month" is the calendar month the invoice was approved in. It is read
   // when the page is drawn, so it moves on by itself at the turn of the month.
-  const approved = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Approved' && approvedThisMonth(invoice));
+  const approved = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Approved');
   const flagged = sentInvoices.filter((invoice) => ['Flagged', 'Rejected'].includes(invoiceApprovalStatus(invoice)));
   const partial = sentInvoices.filter((invoice) => invoice.paymentStatus === 'Partial Paid');
   const paid = sentInvoices.filter((invoice) => invoice.paymentStatus === 'Fully Paid');
   const unpaid = sentInvoices.filter((invoice) => !['Fully Paid', 'Partial Paid'].includes(invoice.paymentStatus));
-  const total = sentInvoices.reduce((sum, invoice) => sum + toNumber(invoice.total), 0);
+  // Across every invoice, from the server, like the Reports page. The list held
+  // here is only the latest hundred.
+  const [allTime, setAllTime] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    api.get('/oms/stats/period-figures')
+      .then((response) => { if (!cancelled) setAllTime(response.data?.data?.current || false); })
+      .catch(() => { if (!cancelled) setAllTime(false); });
+    return () => { cancelled = true; };
+  }, [sentInvoices.length]);
+  const localTotal = sentInvoices.reduce((sum, invoice) => sum + toNumber(invoice.total), 0);
+  const total = allTime ? allTime.totalInvoiced : localTotal;
+  const revenueReceived = allTime ? allTime.totalRevenue : paymentsRecordedIn(sentInvoices);
   const pendingTotal = pending.reduce((sum, invoice) => sum + toNumber(invoice.total), 0);
   const approvedTotal = approved.reduce((sum, invoice) => sum + toNumber(invoice.total), 0);
   const partialTotal = partial.reduce((sum, invoice) => sum + Math.max(0, toNumber(invoice.total) - toNumber(invoice.paid)), 0);
@@ -381,13 +394,13 @@ function AccountsOverview({ sentInvoices = [], onApproveInvoice, onInvoiceUpdate
             // The last entry is where the header leads: the page, and the
             // filter that page opens with.
             ['Awaiting Review', pending.length, 'Invoices', money.format(pendingTotal), 'Total Amount', 'dark', '▣', ['Invoices', { filter: 'awaiting-review' }]],
-            ['Approved (This Month)', approved.length, 'Invoices', money.format(approvedTotal), 'Total Amount', 'green', '▤', ['Invoices', { filter: 'approved-month' }]],
+            ['Approved', approved.length, 'Invoices', money.format(approvedTotal), 'Total Amount', 'green', '▤', ['Invoices', { filter: 'approved' }]],
             ['Rejected / Flagged', flagged.length, 'Invoices', money.format(flagged.reduce((sum, invoice) => sum + toNumber(invoice.total), 0)), 'Total Amount', 'red', '⚑', ['Invoices', { filter: 'rejected-flagged' }]],
             ['Partial Payments', partial.length, 'Invoices', money.format(partialTotal), 'Outstanding', 'gold', '◔', ['Invoices', { filter: 'partial' }]],
             ['Total Invoiced', money.format(total), 'Across all invoices', '↗ 18.7% vs last 30 days', '', 'chart', '⌁', ['Invoices', { filter: 'all' }]],
             // What customers have actually paid, as against the invoiced value
             // beside it — an unpaid invoice is not revenue.
-            ['Total Revenue', money.format(paymentsRecordedIn(sentInvoices)), 'Payments received', 'Across all invoices', '', 'green', '₦'],
+            ['Total Revenue', money.format(revenueReceived), 'Payments received', 'Across all invoices', '', 'green', '₦', ['Invoices', { filter: 'revenue' }]],
             ['Inventory Alerts', lowStock.length, 'Items', 'Requires attention', '', 'alert', '△', ['Inventory', { stock: 'low' }]],
           ].map(([label, value, line, amount, caption, tone, icon, target]) => (
             <article
@@ -619,13 +632,38 @@ function OwnerOverview({ sentInvoices = [], productionJobs = [], onNavigate }) {
   // Orders are paid or part-paid invoices; the rest are not orders yet.
   const periodOrders = filteredInvoices.filter(isOrder);
   const priorOrders = priorInvoices.filter(isOrder);
-  const revenueChange = changeAgainst(totalRevenue, priorRevenue);
+  // Total Revenue and Total Invoice are counted by the server over every invoice,
+  // by the same code the Reports page uses, so the two pages agree. The invoices
+  // held here are only the latest hundred, which fell short for a long period.
+  // `null` while it loads, `false` if it cannot answer (the local count stands in).
+  const [figures, setFigures] = useState(null);
+  useEffect(() => {
+    const now = periodWindow(period, customFrom, customTo);
+    const before = previousWindow(now);
+    const day = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    let cancelled = false;
+    setFigures(null);
+    api.get('/oms/stats/period-figures', {
+      params: {
+        ...(now ? { from: day(now.start), to: day(now.end) } : {}),
+        ...(now && before ? { prevFrom: before.start.toISOString(), prevTo: before.end.toISOString() } : {}),
+      },
+    })
+      .then((response) => { if (!cancelled) setFigures(response.data?.data || false); })
+      .catch(() => { if (!cancelled) setFigures(false); });
+    return () => { cancelled = true; };
+  }, [period, customFrom, customTo]);
+  const invoicedFigure = figures ? figures.current.totalInvoiced : totalRevenue;
+  const revenueChange = figures?.previous
+    ? changeAgainst(figures.current.totalInvoiced, figures.previous.totalInvoiced)
+    : changeAgainst(totalRevenue, priorRevenue);
   // Revenue is money that has actually come in. What was invoiced in the period
   // is a different figure (an invoice nobody has paid yet is not revenue), so
   // it is read from the payments recorded in the same window.
-  const receivedRevenue = paymentsRecordedIn(sentInvoices, thisWindow);
-  const priorReceived = paymentsRecordedIn(sentInvoices, lastWindow);
-  const receivedChange = changeAgainst(receivedRevenue, priorReceived);
+  const receivedRevenue = figures ? figures.current.totalRevenue : paymentsRecordedIn(sentInvoices, thisWindow);
+  const receivedChange = figures?.previous
+    ? changeAgainst(figures.current.totalRevenue, figures.previous.totalRevenue)
+    : changeAgainst(receivedRevenue, paymentsRecordedIn(sentInvoices, lastWindow));
   // Overdue jobs are a standing concern, so this one is measured across the
   // whole board rather than the selected period.
   const delayed = productionJobs.filter((job) => job.delivery && new Date(`${job.delivery}T23:59:59`) < new Date() && !isFinishedStatus(job.status));
@@ -682,8 +720,8 @@ function OwnerOverview({ sentInvoices = [], productionJobs = [], onNavigate }) {
           // A caption only appears where there is an earlier window to measure
           // against; the last three are counts of how things stand today, which
           // nothing in the period before them speaks to.
-          ['Total Revenue', money.format(receivedRevenue), changeLabel(receivedChange) || 'Payments recorded in this period', 'green', '▣'],
-          ['Total Invoice', money.format(totalRevenue), changeLabel(revenueChange) || 'No earlier period to compare', 'gold', '▣'],
+          ['Total Revenue', figures === null ? '…' : money.format(receivedRevenue), changeLabel(receivedChange) || 'Payments recorded in this period', 'green', '▣'],
+          ['Total Invoice', figures === null ? '…' : money.format(invoicedFigure), changeLabel(revenueChange) || 'No earlier period to compare', 'gold', '▣'],
           ['Total Orders', periodOrders.length, changeLabel(changeAgainst(periodOrders.length, priorOrders.length)) || 'Paid or part-paid invoices', 'gold', '▤'],
           ['Completed Jobs', completedCount, changeLabel(completedChange) || 'Finished in this period', 'green', '▥'],
           ['Active Customers', customers.length, 'On the books now', 'blue', '♙'],
@@ -2758,31 +2796,42 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
             </dl></section>
             <section className="store-detail-panel invoice-items" aria-label="Items on this invoice">
               <h3>Items ({invoiceLines.length})</h3>
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                  <thead>
-                    <tr style={{ textAlign: 'left', color: '#777', fontSize: 11 }}>
-                      <th style={{ padding: '0 8px 8px 0' }}>Item</th>
-                      <th style={{ padding: '0 8px 8px' }}>Qty</th>
-                      <th style={{ padding: '0 8px 8px', textAlign: 'right' }}>Rate</th>
-                      <th style={{ padding: '0 0 8px 8px', textAlign: 'right' }}>Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+              {/* Laid out in a grid that wraps long descriptions instead of
+                  running past the screen, so nothing needs scrolling sideways. */}
+              {(() => {
+                const lineAmount = (line) => (line.amount !== undefined && line.amount !== null ? toNumber(line.amount) : toNumber(line.rate) * (toNumber(line.quantity) || 1));
+                const itemsTotal = invoiceLines.reduce((sum, line) => sum + lineAmount(line), 0);
+                const payable = invoicePayable(invoice);
+                const differs = Math.abs(payable - itemsTotal) >= 0.5 && payable > 0;
+                return (
+                  <div className="invoice-lines" role="table" aria-label="Invoice items">
+                    <div className="invoice-lines-head" role="row">
+                      <span role="columnheader">Item</span><span role="columnheader">Qty</span><span role="columnheader">Rate</span><span role="columnheader">Amount</span>
+                    </div>
                     {invoiceLines.map((line, index) => (
-                      <tr key={line.id || index} style={{ borderTop: '1px solid #f3ede5' }}>
-                        <td style={{ padding: '10px 8px 10px 0', fontWeight: 700 }}>
-                          {line.description || line.name || 'Custom Order'}
-                          {line.note ? <div style={{ fontWeight: 400, color: '#8a7a6a', fontSize: 12, marginTop: 2 }}>{line.note}</div> : null}
-                        </td>
-                        <td style={{ padding: '10px 8px' }}>{toNumber(line.quantity) || 1}</td>
-                        <td style={{ padding: '10px 8px', textAlign: 'right' }}>{line.rate !== undefined && line.rate !== null ? money.format(toNumber(line.rate)) : '—'}</td>
-                        <td style={{ padding: '10px 0 10px 8px', textAlign: 'right', fontWeight: 700 }}>{line.amount !== undefined && line.amount !== null ? money.format(toNumber(line.amount)) : '—'}</td>
-                      </tr>
+                      <div className="invoice-lines-row" role="row" key={line.id || index}>
+                        <span className="il-item" role="cell">
+                          <strong>{line.description || line.name || 'Custom Order'}</strong>
+                          {line.note ? <small>{line.note}</small> : null}
+                        </span>
+                        <span className="il-qty" role="cell"><em>Qty</em>{toNumber(line.quantity) || 1}</span>
+                        <span className="il-rate" role="cell"><em>Rate</em>{line.rate !== undefined && line.rate !== null ? money.format(toNumber(line.rate)) : '—'}</span>
+                        <span className="il-amount" role="cell">{line.amount !== undefined && line.amount !== null ? money.format(toNumber(line.amount)) : '—'}</span>
+                      </div>
                     ))}
-                  </tbody>
-                </table>
-              </div>
+                    <div className="invoice-lines-total" role="row" aria-label="Items total">
+                      <span role="cell">Total</span>
+                      <span role="cell">{money.format(itemsTotal)}</span>
+                    </div>
+                    {differs ? (
+                      <div className="invoice-lines-note" role="row">
+                        <span role="cell">Invoice total after discounts and credit</span>
+                        <span role="cell">{money.format(payable)}</span>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })()}
             </section>
             <section className="store-detail-panel order-timeline"><h3>Timeline</h3><div><article className="done"><i>✓</i><span><strong>Invoice Created</strong><small>{invoice.createdBy ? `by ${invoice.createdBy}` : `${invoice.store} store`}</small></span><time>{formatMoment(invoice.createdAt)}</time></article>{isAwaitingPayment(invoice) ? null : <article className="paid"><i>●</i><span><strong>Payment Recorded ({invoice.paymentStatus})</strong><small>{paidAmount === null ? 'Amount not recorded' : `${money.format(paidAmount)} received`}{invoice.paymentMethod ? ` · ${invoice.paymentMethod}` : ''}</small></span><time>{invoice.paymentHistory?.length ? formatMoment(invoice.paymentHistory[invoice.paymentHistory.length - 1].recordedAt) : '—'}</time></article>}{/* This step was fixed at a hollow marker with a dash for the time, so
                   the timeline never moved on however the invoice stood. */}
@@ -8311,7 +8360,7 @@ function StaffView({ role, currentRole }) {
   );
 }
 
-function AccountsReportsDashboard({ report, from, to, setFrom, setTo, exportFormat, setExportFormat, exportReport, message }) {
+function AccountsReportsDashboard({ role, report, from, to, setFrom, setTo, exportFormat, setExportFormat, exportReport, message }) {
   const [activeTab, setActiveTab] = useState('Commercial Activity');
   const summary = report.summary;
   // Ranked on what customers have paid; an invoice nobody has paid on leaves its
@@ -8576,6 +8625,11 @@ function AccountsReportsDashboard({ report, from, to, setFrom, setTo, exportForm
         {/* How long an order actually takes, from the day the order sheet was
             raised to the day production marked it ready. Only finished orders
             count — one still in the shop has no lead time yet. */}
+        {/* How each store keeps the delivery date its Store Manager chose, for the
+            Owner. It is separate from the production lead time below. */}
+        {activeTab === 'Lead Time' && role === 'owner' ? (
+          <div style={{ padding: 18 }}><LeadTimePerformance mode="stores" from={from} to={to} /></div>
+        ) : null}
         {activeTab === 'Lead Time' && (() => {
           const lead = report.leadTime;
           if (!lead || !lead.completedCount) {
@@ -8986,7 +9040,7 @@ function ReportsView({ role }) {
       <div style={{ padding: '32px 18px', textAlign: 'center', color: '#8a7a6a', fontSize: 13 }}>Loading report…</div>
     </div>
   );
-  if ((role === 'accounts' || role === 'owner') && report) return <AccountsReportsDashboard report={report} from={from} to={to} setFrom={setFrom} setTo={setTo} exportFormat={exportFormat} setExportFormat={setExportFormat} exportReport={exportReport} message={message} />;
+  if ((role === 'accounts' || role === 'owner') && report) return <AccountsReportsDashboard role={role} report={report} from={from} to={to} setFrom={setFrom} setTo={setTo} exportFormat={exportFormat} setExportFormat={setExportFormat} exportReport={exportReport} message={message} />;
 
   return (
     <div className="os-page">
@@ -9045,6 +9099,8 @@ function ReportsView({ role }) {
 
       {report ? (
         <>
+          {role === 'admin' ? <LeadTimePerformance mode="stores" from={from} to={to} /> : null}
+
           {/* KPI Stats Row 1 */}
           <div className="os-kpi-row os-kpi-row-five" style={{ gap: 12 }}>
             {[
@@ -10162,7 +10218,20 @@ function App() {
     // none of the production board's states and dropped out of every count.
     // The server derives what the customer is shown from this value.
     return api.patch(`/oms/tracking/order-sheet/${updatedJob.trackingToken}`, updatedJob)
-      .then(() => updatedJob)
+      .then((response) => {
+        // The server stamps the moment a department is marked ready. Taken from
+        // its answer straight away, so a tailor's On Time / Delayed shows without
+        // the page being reloaded.
+        const savedItems = response?.data?.data?.orderSheet?.items;
+        if (!Array.isArray(savedItems) || !Array.isArray(updatedJob.items)) return updatedJob;
+        const withStamps = updatedJob.items.map((item, position) => ({
+          ...item,
+          ...(savedItems[position]?.departmentReady ? { departmentReady: savedItems[position].departmentReady } : {}),
+          ...(savedItems[position]?.departmentReadyAt ? { departmentReadyAt: savedItems[position].departmentReadyAt } : {}),
+        }));
+        setProductionJobs((current) => current.map((job) => (job.id === jobId ? { ...job, items: withStamps } : job)));
+        return { ...updatedJob, items: withStamps };
+      })
       .catch((error) => {
         setProductionJobs((current) => current.map((job) => (
           job.id === jobId ? existingJob : job

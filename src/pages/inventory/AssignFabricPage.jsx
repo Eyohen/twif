@@ -162,8 +162,23 @@ function OrderFabric({ invoice, inventory, onChanged }) {
     [index]: current[index].map((line, at) => (at === position ? { ...line, ...changes } : line)),
   }));
   const removeLine = (index, position) => setDrafts((current) => ({ ...current, [index]: current[index].filter((_, at) => at !== position) }));
+  // Fabric that does not come from stock: the client's own, or sourced privately.
+  const SUPPLIED = {
+    '__client-supplied': { name: 'Client supplied', clientSupplied: true },
+    '__private-supplied': { name: 'Private supplied', clientSupplied: true, privateSupplied: true },
+  };
   const addLine = (index, fabricId) => {
     if (!fabricId) return;
+    if (SUPPLIED[fabricId]) {
+      const kind = SUPPLIED[fabricId];
+      if ((drafts[index] || []).some((line) => Boolean(line.privateSupplied) === Boolean(kind.privateSupplied) && line.clientSupplied)) return;
+      const department = (garments[index].departments || [])[0];
+      setDrafts((current) => ({
+        ...current,
+        [index]: [...(current[index] || []), { fabricId: '', unit: '', quantity: '', ...kind, ...(department ? { departmentKey: department } : {}) }],
+      }));
+      return;
+    }
     const fabric = inventory.find((entry) => String(entry.id) === String(fabricId));
     if (!fabric || (drafts[index] || []).some((line) => String(line.fabricId) === String(fabric.id))) return;
     const department = (garments[index].departments || [])[0];
@@ -177,8 +192,10 @@ function OrderFabric({ invoice, inventory, onChanged }) {
     ? { clientSupplied: true, ...(line.privateSupplied ? { privateSupplied: true } : {}), ...(line.departmentKey ? { departmentKey: line.departmentKey } : {}) }
     : { fabricId: line.fabricId, quantity: Number(line.quantity), ...(line.departmentKey ? { departmentKey: line.departmentKey } : {}) }));
 
-  const save = async (index) => {
-    const response = await api.patch(`/oms/jobs/${invoice.invoiceNumber}/fabrics`, { items: [{ index, fabrics: payloadLines(index) }] });
+  const save = async (index, release = false) => {
+    // With nothing to take from stock, releasing is only marking it released.
+    const noStock = (drafts[index] || []).length > 0 && (drafts[index] || []).every((line) => line.clientSupplied);
+    const response = await api.patch(`/oms/jobs/${invoice.invoiceNumber}/fabrics`, { items: [{ index, fabrics: payloadLines(index), ...(release && noStock ? { release: true } : {}) }] });
     return response.data?.data?.orderSheet;
   };
 
@@ -202,7 +219,7 @@ function OrderFabric({ invoice, inventory, onChanged }) {
 
     setBusy(`${release ? 'release' : 'save'}-${index}`);
     try {
-      const saved = await save(index);
+      const saved = await save(index, release);
       let allocated = null;
       if (release && stockLines.length) {
         const response = await api.post('/oms/fabrics/allocate', {
@@ -223,7 +240,7 @@ function OrderFabric({ invoice, inventory, onChanged }) {
       setNotice({
         error: false,
         text: release
-          ? (allocated ? `${allocated.map((line) => `${line.quantity} ${line.unit} of ${line.name}${line.store ? ` from ${placeName(line.store)}` : ''}${line.remainingAfter !== undefined ? ` (${formatInventoryNumber(line.remainingAfter)} ${line.unit} left there)` : ''}`).join('; ')} released for ${item.item || `item ${index + 1}`}.` : `Client-supplied fabric noted for ${item.item || `item ${index + 1}`}.`)
+          ? (allocated ? `${allocated.map((line) => `${line.quantity} ${line.unit} of ${line.name}${line.store ? ` from ${placeName(line.store)}` : ''}${line.remainingAfter !== undefined ? ` (${formatInventoryNumber(line.remainingAfter)} ${line.unit} left there)` : ''}`).join('; ')} released for ${item.item || `item ${index + 1}`}.` : `${lines.map((line) => fabricEntryLabel(line)).join(' and ')} released for ${item.item || `item ${index + 1}`}.`)
           : `Fabric selection saved for ${item.item || `item ${index + 1}`}.`,
       });
     } catch (error) {
@@ -298,7 +315,10 @@ function OrderFabric({ invoice, inventory, onChanged }) {
               ) : null}
               {released ? (
                 <p style={{ margin: 0, fontSize: 13, color: '#5a4e42' }}>
-                  {(item.fabricAllocations || []).map((line) => `${line.quantity} ${line.unit} of ${line.name}${line.store ? ` from ${placeName(line.store)}` : ''}`).join(', ') || 'Fabric has been released for this garment.'}
+                  {[
+                    ...(item.fabricAllocations || []).map((line) => `${line.quantity} ${line.unit} of ${line.name}${line.store ? ` from ${placeName(line.store)}` : ''}`),
+                    ...(item.fabrics || []).filter((line) => line.clientSupplied).map((line) => fabricEntryLabel(line)),
+                  ].join(', ') || 'Fabric has been released for this garment.'}
                 </p>
               ) : (
                 <>
@@ -355,6 +375,8 @@ function OrderFabric({ invoice, inventory, onChanged }) {
                     />
                     <select value="" onChange={(event) => { addLine(index, event.target.value); setSearches((current) => ({ ...current, [index]: '' })); }} aria-label={`Add fabric for ${item.item || `item ${index + 1}`}`}>
                       <option value="">Choose from stock…</option>
+                      <option value="__client-supplied">Client Supplied</option>
+                      <option value="__private-supplied">Private Supplied</option>
                       {inventory
                         .filter((fabric) => matchesSearch(fabric, searches[index]))
                         .map((fabric) => {
