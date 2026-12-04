@@ -8,6 +8,8 @@ Feature: A customer's profile lists all their Shopify orders, a few at a time
     And I am signed in as the Owner
     And I open the customer's profile from the Customers page
     Then the Shopify card should say it holds 6 orders
+    And the Shopify card should show their total in Naira as "21,000"
+    And the Recent Orders card should show a total in Naira
     And the first page should list 4 of them with a page 2 to go to
     When I go to page 2 of the Shopify orders
     Then the second page should list the remaining 2

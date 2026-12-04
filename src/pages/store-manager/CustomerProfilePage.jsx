@@ -9,6 +9,9 @@ import { api } from '../../lib/api';
 export default function CustomerProfilePage({ customer, sentInvoices = [], onBack, onEdit, onViewOrders, onOpenOrder, onNewInvoice }) {
   const invoices = sentInvoices.filter((invoice) => invoice.customer === customer.fullName);
   const measurements = customer.measurements || {};
+  const sumOf = (rows) => rows.reduce((sum, row) => sum + (Number(row.total) || 0), 0);
+  const bespokeTotal = sumOf(invoices);
+  const shopifyTotal = sumOf(customer.shopifyOrders || []);
   // Read from the same list the measurement screen writes. This used to name
   // eight fields of its own — chest, waist, neck — which stopped existing when
   // the set was rebuilt, so a customer with measurements showed none of them
@@ -264,6 +267,7 @@ export default function CustomerProfilePage({ customer, sentInvoices = [], onBac
               <div>
                 <strong>Recent Orders</strong>
                 <p>{invoices.length} order{invoices.length !== 1 ? 's' : ''} total</p>
+                <p data-testid="bespoke-orders-total">Total: {money.format(bespokeTotal)}</p>
               </div>
               <button
                 onClick={onViewOrders}
@@ -317,6 +321,7 @@ export default function CustomerProfilePage({ customer, sentInvoices = [], onBac
                 <div>
                   <strong>Ready-to-Wear (Shopify)</strong>
                   <p>{customer.shopifyOrders.length} order{customer.shopifyOrders.length !== 1 ? 's' : ''} from the online store</p>
+                  <p data-testid="shopify-orders-total">Total: {money.format(shopifyTotal)}</p>
                 </div>
               </div>
               <div className="os-card-body" style={{ gap: 10 }}>

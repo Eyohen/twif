@@ -77,3 +77,10 @@ Then('the page should list ten top products', async function () {
   const names = await rows.locator('span:first-child').allInnerTexts();
   expect(names).toEqual(this.productTitles.slice(0, 10));
 });
+
+Then('the Shopify card should show their total in Naira as {string}', async function (amount) {
+  await expect(card(this).getByTestId('shopify-orders-total')).toContainText(`₦${amount}`, { timeout: 20000 });
+});
+Then('the Recent Orders card should show a total in Naira', async function () {
+  await expect(this.page.getByTestId('bespoke-orders-total')).toContainText('₦', { timeout: 20000 });
+});
