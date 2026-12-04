@@ -10076,10 +10076,28 @@ function App() {
   // app comes back to the foreground.
   const [refreshTick, setRefreshTick] = useState(0);
 
-  useEffect(() => {
-    if (!signedIn) return;
+  // When the lists were last read. Moving between pages used to read all three
+  // again every time; a page change now only asks again if they are a while old.
+  const listsLoadedAt = useRef({ at: 0, tick: -1, signedIn: false });
+  const LISTS_FRESH_FOR = 60 * 1000;
+  // A page change must not throw away a read that is still on its way, so a read
+  // is only dropped when a newer one has started or the person has signed out.
+  const listsGeneration = useRef(0);
 
-    let cancelled = false;
+  useEffect(() => {
+    if (!signedIn) {
+      listsLoadedAt.current = { at: 0, tick: -1, signedIn: false };
+      listsGeneration.current += 1;
+      return undefined;
+    }
+    const previous = listsLoadedAt.current;
+    const stillFresh = previous.signedIn && previous.tick === refreshTick && Date.now() - previous.at < LISTS_FRESH_FOR;
+    if (stillFresh) return undefined;
+    listsLoadedAt.current = { at: Date.now(), tick: refreshTick, signedIn: true };
+
+    listsGeneration.current += 1;
+    const generation = listsGeneration.current;
+    const isCancelled = () => generation !== listsGeneration.current;
 
     // The customer list comes along so a job whose order sheet was raised
     // before the customer was measured can still find their figures. It is only
@@ -10094,12 +10112,12 @@ function App() {
       // For the production roles the jobs come from the complete production list;
       // until it arrives (or if it cannot be had) the ordinary list stands in.
       const source = productionList || invoices;
-      if (cancelled || !source) return;
+      if (isCancelled() || !source) return;
       setProductionJobs(source.map((invoice) => productionJobFromInvoice(invoice, profiles)).filter(Boolean));
     };
     api.get('/oms/invoices/sent')
       .then((invoiceResponse) => {
-        if (cancelled) return;
+        if (isCancelled()) return;
         invoices = invoiceResponse.data?.data?.invoices || [];
         setSentInvoices(invoices);
         draw();
@@ -10110,7 +10128,7 @@ function App() {
     if (watchesProduction) {
       api.get('/oms/invoices/sent', { params: { production: true } })
         .then((response) => {
-          if (cancelled) return;
+          if (isCancelled()) return;
           productionList = response.data?.data?.invoices || [];
           setProductionInvoices(productionList);
           draw();
@@ -10124,10 +10142,7 @@ function App() {
       })
       .catch(() => {});
 
-    return () => {
-      cancelled = true;
-    };
-  }, [signedIn, activeView, refreshTick]);
+ }, [signedIn, activeView, refreshTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A phone that has been asleep wakes showing whatever was on screen when it
   // slept: nothing refetches, because the view has not changed. Coming back to
