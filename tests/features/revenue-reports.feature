@@ -26,6 +26,7 @@ Feature: Total Revenue is what was received, Total Invoice is what was invoiced
     Given the report figures for this month are noted
     And I am signed in as the <role>
     When I open the Reports page
+    And I show this month on the Reports page
     Then there should be a Total Invoice figure and a Total Revenue figure
     And Total Invoice should show the value invoiced this month
     And Total Revenue should show the payments received this month

@@ -1015,6 +1015,11 @@ export const invoiceDisplayApproval = (invoice) => {
   const invoiceAnswered = base === 'Pending Accounts' && invoice?.storeManagerClarification && invoice?.clarifiedAt;
   const paymentAnswered = history.some((entry) => entry?.id && entry.reviewStatus === 'Pending Accounts' && entry.clarifiedAt);
   if (invoiceAnswered || paymentAnswered) return 'Pending Clearance';
+  // Approval follows the latest payment, not only the first: while a later payment
+  // is waiting for Accounts the invoice is waiting too, and returns to Approved
+  // once that payment is approved. (What Production may release is still decided
+  // by the invoice's own approval, which this does not touch.)
+  if (base === 'Approved' && history.some((entry) => entry?.id && entry.reviewStatus === 'Pending Accounts')) return 'Pending Accounts';
   return base;
 };
 

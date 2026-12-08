@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Clock, Package, CheckCircle, AlertCircle, Search, ChevronRight, Eye, Plus, FileText } from 'lucide-react';
 import { useStores, money, invoiceApprovalStatus, amountReceived, formatMoment, daysUntilDue, dueDateLabel, toNumber, filterByPeriod, leadTimeStatus } from '../../utils/oms';
+import { periodFromParams } from '../../utils/periodNav';
 import PeriodFilter, { ALL_TIME, DEFAULT_PERIODS, initialCustomRange } from '../../components/oms/PeriodFilter';
 import { api } from '../../lib/api';
 import { Status } from '../../components/oms/Common';
@@ -48,8 +49,10 @@ export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, 
     const requested = searchParams.get('filter');
     return FILTER_TABS.includes(requested) ? requested : 'Orders';
   });
-  const [period, setPeriod] = useState('all');
-  const [range, setRange] = useState(initialCustomRange);
+  // The Overview opens this page on the period its figure was counted over.
+  const carried = periodFromParams(searchParams, ['all', 'today', 'yesterday', 'week', 'month', 'custom']);
+  const [period, setPeriod] = useState(carried.period);
+  const [range, setRange] = useState(carried.range);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [activeKpiDot, setActiveKpiDot] = useState(0);
   const [sortOrder, setSortOrder] = useState('Newest First');
@@ -278,6 +281,7 @@ export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, 
             {filterTabs.map((item) => (
               <button
                 key={item}
+                aria-pressed={filter === item}
                 onClick={() => setFilter(item)}
                 style={{
                   padding: '7px 14px', borderRadius: 20, fontSize: 12, fontWeight: 600,

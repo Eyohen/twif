@@ -106,7 +106,7 @@ When('I look at the store lead-time performance', async function () {
   await expect(this.page.locator('.lead-time-table')).toBeVisible({ timeout: 20000 });
 });
 Then("the Lekki row should match the stores' figures from the server", async function () {
-  // The Reports page opens on this month, so the figures are asked for the same range.
+  // The test has just set the dates from the start of this month to today.
   const today = dayFromNow(0);
   const { data } = await stats(this, 'Owner', { from: `${today.slice(0, 8)}01`, to: today });
   const lekki = data.stores.find((entry) => entry.store === 'lekki');
@@ -212,11 +212,14 @@ Then('there should be a Store Manager Lead-Time Performance section with no filt
   await expect(panel.locator('input[type="date"], select')).toHaveCount(0);
 });
 When('I set the report dates to January 2020', async function () {
+  await this.page.locator('.owner-period-filter').getByRole('button', { name: 'Custom', exact: true }).click();
   const dates = this.page.locator('input[type="date"]');
   await dates.nth(0).fill('2020-01-01');
   await dates.nth(1).fill('2020-01-31');
 });
 When('I set the report dates from the start of this month to today', async function () {
+  const custom = this.page.locator('.owner-period-filter').getByRole('button', { name: 'Custom', exact: true });
+  if (await custom.getAttribute('aria-pressed') !== 'true') await custom.click();
   const dates = this.page.locator('input[type="date"]');
   await dates.nth(0).fill(`${dayFromNow(0).slice(0, 8)}01`);
   await dates.nth(1).fill(dayFromNow(0));

@@ -58,6 +58,8 @@ import DiscountField from './components/oms/DiscountField';
 import { orderedMeasurementEntries } from './utils/measurements';
 import { compressedImageDataUrl } from './utils/image';
 import ClarificationImagePicker from './components/oms/ClarificationImagePicker';
+import { periodParams, periodFromParams } from './utils/periodNav';
+import ReportPeriodFilter, { reportRange } from './components/oms/ReportPeriodFilter';
 import PeriodFilter, { ALL_TIME, DEFAULT_PERIODS, initialCustomRange } from './components/oms/PeriodFilter';
 import { TailorTargetBoard } from './components/oms/TailorTargets';
 import TailorTargetPage from './pages/production/TailorTargetPage';
@@ -184,7 +186,8 @@ const INVOICE_PERIODS = [...DEFAULT_PERIODS.slice(0, 4), ALL_TIME, DEFAULT_PERIO
 // The tab counts, the list and the Total Invoice summary all read through this,
 // so they always agree.
 const matchesInvoiceStatus = (invoice, key) => key === 'All'
-  || (key === 'Pending' && invoiceApprovalStatus(invoice) === 'Pending Accounts')
+  || (key === 'Revenue' && ['Fully Paid', 'Paid', 'Partial Paid'].includes(invoice.paymentStatus))
+  || (key === 'Pending' && invoiceDisplayApproval(invoice) === 'Pending Accounts')
   || (key === 'Flagged' && (invoiceApprovalStatus(invoice) === 'Flagged' || hasFlaggedPayment(invoice)))
   || (key === 'FullyPaid' && invoice.paymentStatus === 'Fully Paid')
   || (key === 'Partial' && invoice.paymentStatus === 'Partial Paid')
@@ -226,8 +229,9 @@ function Overview({ role, currentRole, sentInvoices = [], productionJobs = [], o
     return <ProductionOverview productionJobs={productionJobs} onNavigate={onNavigate} />;
   }
 
-  if (role === 'owner') {
-    return <OwnerOverview sentInvoices={sentInvoices} productionJobs={productionJobs} onNavigate={onNavigate} />;
+  // The Admin has the Owner's Overview; the few shortcuts to Owner-only pages are redirected inside it.
+  if (role === 'owner' || role === 'admin') {
+    return <OwnerOverview role={role} sentInvoices={sentInvoices} productionJobs={productionJobs} onNavigate={onNavigate} />;
   }
 
   if (role === 'accounts') {
@@ -344,27 +348,47 @@ function AccountsOverview({ sentInvoices = [], onApproveInvoice, onInvoiceUpdate
       .catch(() => setInventory([]));
   }, []);
 
-  const pending = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Pending Accounts');
-  // "This Month" is the calendar month the invoice was approved in. It is read
-  // when the page is drawn, so it moves on by itself at the turn of the month.
-  const approved = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Approved');
-  const flagged = sentInvoices.filter((invoice) => ['Flagged', 'Rejected'].includes(invoiceApprovalStatus(invoice)));
-  const partial = sentInvoices.filter((invoice) => invoice.paymentStatus === 'Partial Paid');
-  const paid = sentInvoices.filter((invoice) => invoice.paymentStatus === 'Fully Paid');
-  const unpaid = sentInvoices.filter((invoice) => !['Fully Paid', 'Partial Paid'].includes(invoice.paymentStatus));
-  // Across every invoice, from the server, like the Reports page. The list held
-  // here is only the latest hundred.
-  const [allTime, setAllTime] = useState(null);
+  // Every figure and list on this page follows the period chosen here; it opens
+  // on Today. The counts and totals come from the same report the Reports page
+  // reads, so the two always agree for the same dates.
+  const [period, setPeriod] = useState('today');
+  const [customFrom, setCustomFrom] = useState(() => `${todayIso().slice(0, 7)}-01`);
+  const [customTo, setCustomTo] = useState(todayIso());
+  const { from, to } = reportRange(period, customFrom, customTo);
+  const [report, setReport] = useState(null);
+  const reportRequest = useRef(0);
   useEffect(() => {
-    let cancelled = false;
-    api.get('/oms/stats/period-figures')
-      .then((response) => { if (!cancelled) setAllTime(response.data?.data?.current || false); })
-      .catch(() => { if (!cancelled) setAllTime(false); });
-    return () => { cancelled = true; };
-  }, [sentInvoices.length]);
-  const localTotal = sentInvoices.reduce((sum, invoice) => sum + toNumber(invoice.total), 0);
-  const total = allTime ? allTime.totalInvoiced : localTotal;
-  const revenueReceived = allTime ? allTime.totalRevenue : paymentsRecordedIn(sentInvoices);
+    reportRequest.current += 1;
+    const mine = reportRequest.current;
+    setReport(null);
+    api.get('/oms/reports/end-of-period', { params: { from, to } })
+      .then((response) => { if (mine === reportRequest.current) setReport(response.data?.data?.report || false); })
+      .catch(() => { if (mine === reportRequest.current) setReport(false); });
+  }, [from, to, sentInvoices.length]);
+  // The invoice pages open on the period these figures were counted over. Their
+  // period choices have no "Yesterday", so that goes across as a custom range.
+  const carryPeriod = periodParams(period, customFrom, customTo);
+  const ready = Boolean(report);
+  const periodRows = ready ? report.invoices : [];
+  const inRange = (value) => {
+    if (!value) return false;
+    const at = new Date(value);
+    return at >= new Date(`${from}T00:00:00`) && at <= new Date(`${to}T23:59:59.999`);
+  };
+  const pending = periodRows.filter((invoice) => invoice.approvalStatus === 'Pending Accounts');
+  const approved = periodRows.filter((invoice) => invoice.approvalStatus === 'Approved');
+  const flagged = periodRows.filter((invoice) => ['Flagged', 'Rejected'].includes(invoice.approvalStatus));
+  const partial = periodRows.filter((invoice) => invoice.paymentStatus === 'Partial Paid');
+  const paid = periodRows.filter((invoice) => invoice.paymentStatus === 'Fully Paid');
+  const unpaid = periodRows.filter((invoice) => !['Fully Paid', 'Partial Paid'].includes(invoice.paymentStatus));
+  // The invoices themselves (not the report's summary rows) are what the review
+  // queue acts on, so those come from the list held here, limited to the period.
+  const queuedPending = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Pending Accounts' && inRange(invoice.createdAt));
+  const queuedInPeriod = sentInvoices.filter((invoice) => inRange(invoice.createdAt));
+  const activityRows = sentInvoices.filter((invoice) => inRange(invoice.paymentUpdatedAt || invoice.updatedAt || invoice.createdAt)).slice(0, 5);
+  const total = ready ? report.summary.totalInvoiced : 0;
+  const revenueReceived = ready ? report.summary.totalRevenue : 0;
+  const shown = (value) => (ready ? value : '…');
   const pendingTotal = pending.reduce((sum, invoice) => sum + toNumber(invoice.total), 0);
   const approvedTotal = approved.reduce((sum, invoice) => sum + toNumber(invoice.total), 0);
   const partialTotal = partial.reduce((sum, invoice) => sum + Math.max(0, toNumber(invoice.total) - toNumber(invoice.paid)), 0);
@@ -373,11 +397,11 @@ function AccountsOverview({ sentInvoices = [], onApproveInvoice, onInvoiceUpdate
   const healthyStock = inventory.filter((item) => toNumber(item.quantity) > toNumber(item.lowStockThreshold || 5));
   // Every payment recorded after the invoice was raised is its own entry here,
   // reviewed apart from the invoice and from the other payments on it.
-  const paymentQueue = paymentsAwaitingReview(sentInvoices);
+  const paymentQueue = paymentsAwaitingReview(sentInvoices).filter(({ payment }) => inRange(payment.recordedAt));
   // An invoice whose payment is already listed above is not listed a second
   // time as the invoice: it was showing twice, once under each status.
   const invoicesWithPaymentRow = new Set(paymentQueue.map(({ invoice }) => invoice.invoiceNumber));
-  const queue = [...(pending.length ? pending : sentInvoices)]
+  const queue = [...(queuedPending.length ? queuedPending : queuedInPeriod)]
     .filter((invoice) => !invoicesWithPaymentRow.has(invoice.invoiceNumber))
     .sort(byRecentUpdate)
     .slice(0, 5);
@@ -387,20 +411,21 @@ function AccountsOverview({ sentInvoices = [], onApproveInvoice, onInvoiceUpdate
   const reviewStatus = (invoice) => invoiceReviewLabel(invoice);
 
   return (
-    <div className="accounts-dashboard">
+    <div className="accounts-dashboard" aria-busy={!ready || undefined}>
+      <ReportPeriodFilter period={period} onPeriod={setPeriod} from={customFrom} to={customTo} onFrom={setCustomFrom} onTo={setCustomTo} />
       <div className="kpi-carousel-wrap">
         <section className="accounts-kpis" ref={kpiScrollRef} onScroll={handleKpiScroll}>
           {[
             // The last entry is where the header leads: the page, and the
             // filter that page opens with.
-            ['Awaiting Review', pending.length, 'Invoices', money.format(pendingTotal), 'Total Amount', 'dark', '▣', ['Invoices', { filter: 'awaiting-review' }]],
-            ['Approved', approved.length, 'Invoices', money.format(approvedTotal), 'Total Amount', 'green', '▤', ['Invoices', { filter: 'approved' }]],
-            ['Rejected / Flagged', flagged.length, 'Invoices', money.format(flagged.reduce((sum, invoice) => sum + toNumber(invoice.total), 0)), 'Total Amount', 'red', '⚑', ['Invoices', { filter: 'rejected-flagged' }]],
-            ['Partial Payments', partial.length, 'Invoices', money.format(partialTotal), 'Outstanding', 'gold', '◔', ['Invoices', { filter: 'partial' }]],
-            ['Total Invoiced', money.format(total), 'Across all invoices', '↗ 18.7% vs last 30 days', '', 'chart', '⌁', ['Invoices', { filter: 'all' }]],
+            ['Awaiting Review', shown(pending.length), 'Invoices', shown(money.format(pendingTotal)), 'Total Amount', 'dark', '▣', ['Invoices', { filter: 'awaiting-review', ...carryPeriod }]],
+            ['Approved', shown(approved.length), 'Invoices', shown(money.format(approvedTotal)), 'Total Amount', 'green', '▤', ['Invoices', { filter: 'approved', ...carryPeriod }]],
+            ['Rejected / Flagged', shown(flagged.length), 'Invoices', shown(money.format(flagged.reduce((sum, invoice) => sum + toNumber(invoice.total), 0))), 'Total Amount', 'red', '⚑', ['Invoices', { filter: 'rejected-flagged', ...carryPeriod }]],
+            ['Partial Payments', shown(partial.length), 'Invoices', shown(money.format(partialTotal)), 'Outstanding', 'gold', '◔', ['Invoices', { filter: 'partial', ...carryPeriod }]],
+            ['Total Invoiced', shown(money.format(total)), 'Invoices in this period', from === to ? from : `${from} – ${to}`, '', 'chart', '⌁', ['Invoices', { filter: 'all', ...carryPeriod }]],
             // What customers have actually paid, as against the invoiced value
             // beside it — an unpaid invoice is not revenue.
-            ['Total Revenue', money.format(revenueReceived), 'Payments received', 'Across all invoices', '', 'green', '₦', ['Invoices', { filter: 'revenue' }]],
+            ['Total Revenue', shown(money.format(revenueReceived)), 'Payments received', 'In this period', '', 'green', '₦', ['Invoices', { filter: 'revenue', ...carryPeriod }]],
             ['Inventory Alerts', lowStock.length, 'Items', 'Requires attention', '', 'alert', '△', ['Inventory', { stock: 'low' }]],
           ].map(([label, value, line, amount, caption, tone, icon, target]) => (
             <article
@@ -457,9 +482,9 @@ function AccountsOverview({ sentInvoices = [], onApproveInvoice, onInvoiceUpdate
         <section className="accounts-panel payment-overview">
           <header><h2>Payment Overview</h2></header>
           <div className="payment-overview-body">
-            <div className="payment-donut" style={{ '--paid': `${sentInvoices.length ? (paid.length / sentInvoices.length) * 100 : 0}%`, '--partial': `${sentInvoices.length ? ((paid.length + partial.length) / sentInvoices.length) * 100 : 0}%` }}><span><strong>{sentInvoices.length}</strong>Total</span></div>
+            <div className="payment-donut" style={{ '--paid': `${periodRows.length ? (paid.length / periodRows.length) * 100 : 0}%`, '--partial': `${periodRows.length ? ((paid.length + partial.length) / periodRows.length) * 100 : 0}%` }}><span><strong>{periodRows.length}</strong>Total</span></div>
             <div className="payment-legend">
-              {[['Paid in Full', paid.length, paid.reduce((sum, invoice) => sum + toNumber(invoice.total), 0), 'green'], ['Partial Paid', partial.length, partialTotal, 'gold'], ['Unpaid', unpaid.length, unpaid.reduce((sum, invoice) => sum + toNumber(invoice.total), 0), 'gray'], ['Overdue', flagged.length, flagged.reduce((sum, invoice) => sum + toNumber(invoice.total), 0), 'red']].map(([label, count, amount, tone]) => <article key={label}><i className={tone}/><span><strong>{label}</strong><small>{count} ({sentInvoices.length ? Math.round((count / sentInvoices.length) * 100) : 0}%)</small></span><b>{money.format(amount)}</b></article>)}
+              {[['Paid in Full', paid.length, paid.reduce((sum, invoice) => sum + toNumber(invoice.total), 0), 'green'], ['Partial Paid', partial.length, partialTotal, 'gold'], ['Unpaid', unpaid.length, unpaid.reduce((sum, invoice) => sum + toNumber(invoice.total), 0), 'gray'], ['Overdue', flagged.length, flagged.reduce((sum, invoice) => sum + toNumber(invoice.total), 0), 'red']].map(([label, count, amount, tone]) => <article key={label}><i className={tone}/><span><strong>{label}</strong><small>{count} ({periodRows.length ? Math.round((count / periodRows.length) * 100) : 0}%)</small></span><b>{money.format(amount)}</b></article>)}
             </div>
           </div>
           <footer><span>Total Outstanding</span><strong>{money.format(partialTotal)}</strong></footer>
@@ -477,8 +502,8 @@ function AccountsOverview({ sentInvoices = [], onApproveInvoice, onInvoiceUpdate
       </section>
 
       <section className="accounts-panel accounts-activity"><header><h2>Recent Activity</h2></header><div>
-        {sentInvoices.slice(0, 5).map((invoice, index) => <article key={invoice.invoiceNumber}><i>{['✓', '▣', '⚑', '◇', '▤'][index]}</i><span><strong>{invoice.invoiceNumber} {invoiceApprovalStatus(invoice).toLowerCase()}</strong><small>by Funke</small><time>{invoice.createdAtLabel || formatMoment(invoice.createdAt)}</time></span></article>)}
-        {!sentInvoices.length ? <div className="accounts-empty">Account activity will appear here.</div> : null}
+        {activityRows.map((invoice, index) => <article key={invoice.invoiceNumber}><i>{['✓', '▣', '⚑', '◇', '▤'][index]}</i><span><strong>{invoice.invoiceNumber} {invoiceApprovalStatus(invoice).toLowerCase()}</strong><small>by Funke</small><time>{invoice.createdAtLabel || formatMoment(invoice.createdAt)}</time></span></article>)}
+        {!activityRows.length ? <div className="accounts-empty">No account activity in this period.</div> : null}
         <button onClick={() => onNavigate?.('Invoices')}>View full activity →</button>
       </div></section>
       {actionError ? (
@@ -525,7 +550,14 @@ function AccountsOverview({ sentInvoices = [], onApproveInvoice, onInvoiceUpdate
   );
 }
 
-function OwnerOverview({ sentInvoices = [], productionJobs = [], onNavigate }) {
+function OwnerOverview({ role = 'owner', sentInvoices = [], productionJobs = [], onNavigate: navigateTo }) {
+  // The Admin sees this same screen. Staff and Stores are the Owner's pages: the Admin's
+  // nearest page for people is the Tailor List, and there is no Stores page to go to.
+  const isAdmin = role === 'admin';
+  const onNavigate = navigateTo ? (view, params) => {
+    if (isAdmin && view === 'Stores') return undefined;
+    return navigateTo(isAdmin && view === 'Staff' ? 'Tailor List' : view, params);
+  } : undefined;
   const stores = useStores();
   const [inventory, setInventory] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -700,12 +732,14 @@ function OwnerOverview({ sentInvoices = [], productionJobs = [], onNavigate }) {
     return [...totals.values()].sort((a, b) => b.spend - a.spend).slice(0, 5);
   }, [sentInvoices, customerWindow]);
   const tailorRows = staff.filter((person) => person.role === 'tailor').slice(0, 5);
+  // Total Orders counts the period on screen, so the Orders page opens on the same one.
+  const ordersPeriodParams = periodParams(period, customFrom, customTo);
 
   return (
     <div className="owner-dashboard">
       <div className="owner-period-filter">
-        {[['today','Today'],['yesterday','Yesterday'],['week','This Week'],['month','This Month'],['year','This Year'],['custom','Custom']].map(([key,label]) => (
-          <button key={key} className={period === key ? 'active' : ''} onClick={() => setPeriod(key)}>{label}</button>
+        {[['yesterday','Yesterday'],['today','Today'],['week','This Week'],['month','This Month'],['year','This Year'],['custom','Custom']].map(([key,label]) => (
+          <button key={key} className={period === key ? 'active' : ''} aria-pressed={period === key} onClick={() => setPeriod(key)}>{label}</button>
         ))}
         {period === 'custom' && (
           <div className="owner-custom-range">
@@ -720,20 +754,30 @@ function OwnerOverview({ sentInvoices = [], productionJobs = [], onNavigate }) {
           // A caption only appears where there is an earlier window to measure
           // against; the last three are counts of how things stand today, which
           // nothing in the period before them speaks to.
-          ['Total Revenue', figures === null ? '…' : money.format(receivedRevenue), changeLabel(receivedChange) || 'Payments recorded in this period', 'green', '▣'],
-          ['Total Invoice', figures === null ? '…' : money.format(invoicedFigure), changeLabel(revenueChange) || 'No earlier period to compare', 'gold', '▣'],
-          ['Total Orders', periodOrders.length, changeLabel(changeAgainst(periodOrders.length, priorOrders.length)) || 'Paid or part-paid invoices', 'gold', '▤'],
-          ['Completed Jobs', completedCount, changeLabel(completedChange) || 'Finished in this period', 'green', '▥'],
-          ['Active Customers', customers.length, 'On the books now', 'blue', '♙'],
-          ['Low Stock Items', lowStock.length, lowStock.length ? 'At or below threshold' : 'Nothing below threshold', 'red', '△'],
-          ['Outstanding Payments', money.format(outstanding), `${filteredInvoices.filter((invoice) => invoice.paymentStatus !== 'Fully Paid').length} invoices not settled`, 'red', '▣'],
-        ].map(([label, value, change, tone, icon], index) => <article className={`owner-kpi tone-${tone}`} key={label}><span>{label}</span><strong>{value}</strong><small>{change}</small><i>{icon}</i>{index < 6 ? <div className="owner-sparkline"><b/><b/><b/><b/><b/><b/><b/></div> : null}</article>)}</section>
+          ['Total Revenue', figures === null ? '…' : money.format(receivedRevenue), changeLabel(receivedChange) || 'Payments recorded in this period', 'green', '▣', ['Invoices', { status: 'Revenue' }]],
+          ['Total Invoice', figures === null ? '…' : money.format(invoicedFigure), changeLabel(revenueChange) || 'No earlier period to compare', 'gold', '▣', ['Invoices', { status: 'All', period: 'all' }]],
+          ['Total Orders', periodOrders.length, changeLabel(changeAgainst(periodOrders.length, priorOrders.length)) || 'Paid or part-paid invoices', 'gold', '▤', ['Orders', { filter: 'Orders', ...ordersPeriodParams }]],
+          ['Completed Jobs', completedCount, changeLabel(completedChange) || 'Finished in this period', 'green', '▥', ['Orders', { filter: 'Ready for Collection' }]],
+          ['Active Customers', customers.length, 'On the books now', 'blue', '♙', ['Customers', { filter: 'All Customers' }]],
+          ['Low Stock Items', lowStock.length, lowStock.length ? 'At or below threshold' : 'Nothing below threshold', 'red', '△', ['Inventory', { stock: 'alerts' }]],
+          ['Outstanding Payments', money.format(outstanding), `${filteredInvoices.filter((invoice) => invoice.paymentStatus !== 'Fully Paid').length} invoices not settled`, 'red', '▣', ['Invoices', { status: 'AwaitingPayment' }]],
+        ].map(([label, value, change, tone, icon, target], index) => <article
+          className={`owner-kpi tone-${tone}${target ? ' is-link' : ''}`}
+          key={label}
+          {...(target ? {
+            role: 'link',
+            tabIndex: 0,
+            'aria-label': `${label}: open ${target[0]}`,
+            onClick: () => onNavigate?.(...target),
+            onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onNavigate?.(...target); } },
+          } : {})}
+        ><span>{label}</span><strong>{value}</strong><small>{change}</small><i>{icon}</i>{index < 6 ? <div className="owner-sparkline"><b/><b/><b/><b/><b/><b/><b/></div> : null}</article>)}</section>
       </div>
 
       <section className="owner-action-row">
         <section className="owner-panel action-insights"><header>Action Insights</header><div>
           {[
-            ['▤', `${filteredInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Pending Accounts').length} invoices are awaiting Accounts approval.`, 'Review', 'gold', 'Invoices'],
+            ['▤', `${filteredInvoices.filter((invoice) => invoiceDisplayApproval(invoice) === 'Pending Accounts').length} invoices are awaiting Accounts approval.`, 'Review', 'gold', 'Invoices'],
             ['△', `${delayed.length} orders are overdue by more than 2 days.`, 'View', 'red', 'Orders'],
             ['△', `${lowStock[0] ? `${lowStock[0].name}${lowStock[0].sku ? ` (SKU ${lowStock[0].sku})` : ''}` : 'Inventory'} requires restocking.`, 'Restock', 'blue', 'Inventory'],
             [revenueChange && !revenueChange.up ? '↘' : '↗',
@@ -818,7 +862,7 @@ function OwnerOverview({ sentInvoices = [], productionJobs = [], onNavigate }) {
               );
             })}</tbody>
           </table>
-          <footer style={{cursor:'pointer'}} onClick={() => onNavigate?.('Stores')}>View all stores &nbsp; →</footer>
+          {isAdmin ? null : <footer style={{cursor:'pointer'}} onClick={() => onNavigate?.('Stores')}>View all stores &nbsp; →</footer>}
         </section>
       </section>
 
@@ -2378,9 +2422,11 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
   const seesEveryStore = ['owner', 'admin'].includes(currentRole?.id);
   const knownStores = useStores();
   const [storeFilter, setStoreFilter] = useState('All');
-  const [invoicePeriod, setInvoicePeriod] = useState('all');
+  // A banner on an Overview opens this page on the period it was counted over.
+  const carriedPeriod = periodFromParams(window.location.search, ['all', 'today', 'yesterday', 'week', 'month', 'custom']);
+  const [invoicePeriod, setInvoicePeriod] = useState(carriedPeriod.period);
   const [invoiceSort, setInvoiceSort] = useState('Newest first');
-  const [invoiceRange, setInvoiceRange] = useState(initialCustomRange);
+  const [invoiceRange, setInvoiceRange] = useState(carriedPeriod.range);
   const sentInvoices = useMemo(() => {
     const inStore = seesEveryStore && storeFilter !== 'All'
       ? allInvoices.filter((invoice) => String(invoice.store || '').trim().toLowerCase() === storeFilter.toLowerCase())
@@ -2715,7 +2761,7 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
     return matchesSearch && matchesInvoiceStatus(invoice, statusFilter);
   }).sort(invoiceComparators[invoiceSort] || invoiceComparators['Newest first']);
   const total = sentInvoices.reduce((sum, invoice) => sum + toNumber(invoice.total), 0);
-  const pending = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Pending Accounts');
+  const pending = sentInvoices.filter((invoice) => invoiceDisplayApproval(invoice) === 'Pending Accounts');
   const flagged = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Flagged' || hasFlaggedPayment(invoice));
   const partial = sentInvoices.filter((invoice) => invoice.paymentStatus === 'Partial Paid');
 
@@ -2892,7 +2938,9 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
     { key: 'Partial', label: 'Partial Paid', count: partial.length },
     { key: 'FullyPaid', label: 'Fully Paid', count: fullyPaid.length },
   ];
-  const statusTabLabel = tabs.find((tab) => tab.key === statusFilter)?.label || 'All';
+  // The Owner's Total Revenue banner opens both paid tabs together.
+  const tabOn = (key) => statusFilter === key || (statusFilter === 'Revenue' && ['FullyPaid', 'Partial'].includes(key));
+  const statusTabLabel = statusFilter === 'Revenue' ? 'Fully and Partially Paid' : tabs.find((tab) => tab.key === statusFilter)?.label || 'All';
 
   return (
     <div className="os-page">
@@ -2974,6 +3022,7 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
               <button
                 key={tab.key}
                 type="button"
+                aria-pressed={tabOn(tab.key)}
                 onClick={() => setStatusFilter(tab.key)}
                 style={{
                   padding: '7px 14px',
@@ -2985,15 +3034,15 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
                   display: 'flex',
                   alignItems: 'center',
                   gap: 6,
-                  background: statusFilter === tab.key ? '#1a1611' : 'transparent',
-                  color: statusFilter === tab.key ? '#ffffff' : '#5a4e42',
+                  background: tabOn(tab.key) ? '#1a1611' : 'transparent',
+                  color: tabOn(tab.key) ? '#ffffff' : '#5a4e42',
                   transition: 'all 0.15s',
                 }}
               >
                 {tab.label}
                 <span style={{
-                  background: statusFilter === tab.key ? 'rgba(255,255,255,0.2)' : '#eee5da',
-                  color: statusFilter === tab.key ? '#fff' : '#8a7a6a',
+                  background: tabOn(tab.key) ? 'rgba(255,255,255,0.2)' : '#eee5da',
+                  color: tabOn(tab.key) ? '#fff' : '#8a7a6a',
                   borderRadius: 10,
                   padding: '1px 7px',
                   fontSize: 11,
@@ -5237,6 +5286,9 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
   };
 
   const linkedInvoice = sentInvoices.find((inv) => inv.invoiceNumber === sheetForm.invoiceNumber);
+  // What the invoice already settled stays as the invoice has it: the garment and its
+  // pieces are read-only while a sheet is made from an invoice that lists them.
+  const invoiceItemsLocked = Boolean(linkedInvoice?.items?.length) && !editingSheet;
 
   return (
     <div className="os-page">
@@ -5323,7 +5375,9 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                   <span>Invoice Number</span>
                   <select value={sheetForm.invoiceNumber} onChange={(event) => selectInvoice(event.target.value)}>
                     <option value="">Select invoice to auto-fill details...</option>
-                    {sentInvoices.map((invoice) => (
+                    {/* One order sheet to an invoice: once it has one, it is no
+                        longer offered here. */}
+                    {sentInvoices.filter((invoice) => !invoice.orderSheet?.status).map((invoice) => (
                       <option key={invoice.invoiceNumber} value={invoice.invoiceNumber}>
                         {invoice.invoiceNumber} · {invoice.customer} · {invoice.store}
                       </option>
@@ -5367,11 +5421,11 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
             <div className="os-card-body os-grid-2">
               <label className="os-field">
                 <span>Customer Name</span>
-                <input value={sheetForm.customer} onChange={(event) => updateSheetForm('customer', event.target.value)} placeholder="Full name" disabled={Boolean(editingSheet)} />
+                <input value={sheetForm.customer} onChange={(event) => updateSheetForm('customer', event.target.value)} placeholder="Full name" disabled={Boolean(editingSheet) || Boolean(sheetForm.invoiceNumber)} />
               </label>
               <label className="os-field">
                 <span>Store</span>
-                <select value={sheetForm.store} onChange={(event) => updateSheetForm('store', event.target.value)} disabled={Boolean(editingSheet) || currentRole?.id === 'store_manager'}>
+                <select value={sheetForm.store} onChange={(event) => updateSheetForm('store', event.target.value)} disabled={Boolean(editingSheet) || Boolean(sheetForm.invoiceNumber) || currentRole?.id === 'store_manager'}>
                   {storeOptions.map((name) => <option key={name}>{name}</option>)}
                 </select>
               </label>
@@ -5453,7 +5507,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                   <strong>Item {index + 1}</strong>
                   <p>Garment, quantity, delivery and design notes for this piece</p>
                 </div>
-                {sheetForm.items.length > 1 ? (
+                {sheetForm.items.length > 1 && currentRole?.id !== 'store_manager' ? (
                   <button type="button" className="os-item-remove" onClick={() => removeItem(index)}>
                     <Trash2 size={13} strokeWidth={1.8} /> Remove
                   </button>
@@ -5463,11 +5517,11 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
               <div className="os-card-body os-grid-3">
                 <label className="os-field">
                   <span>Item / Garment</span>
-                  <input value={orderItem.item} onChange={(event) => updateItem(index, { item: event.target.value })} placeholder="e.g. Three-piece suit" />
+                  <input value={orderItem.item} onChange={(event) => updateItem(index, { item: event.target.value })} placeholder="e.g. Three-piece suit" readOnly={invoiceItemsLocked} aria-readonly={invoiceItemsLocked || undefined} />
                 </label>
                 <label className="os-field">
                   <span>No. of Pieces</span>
-                  <input type="number" min="1" value={orderItem.pieces} onChange={(event) => updateItem(index, { pieces: event.target.value })} />
+                  <input type="number" min="1" value={orderItem.pieces} onChange={(event) => updateItem(index, { pieces: event.target.value })} readOnly={invoiceItemsLocked} aria-readonly={invoiceItemsLocked || undefined} />
                 </label>
                 <label className="os-field">
                   <span>Delivery Date</span>
@@ -5730,10 +5784,14 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
             </div>
           ) : null}
 
-          <button className="os-add-item-btn" type="button" onClick={addItem}>
-            <Plus size={16} strokeWidth={2} />
-            Add more items
-          </button>
+          {/* A Store Manager writes the sheet for the items on the invoice and
+              cannot add garments the invoice never had. */}
+          {currentRole?.id !== 'store_manager' ? (
+            <button className="os-add-item-btn" type="button" onClick={addItem}>
+              <Plus size={16} strokeWidth={2} />
+              Add more items
+            </button>
+          ) : null}
 
           <button className="os-release-btn" type="submit" disabled={submitting || savedAndClean}>
             <CheckCircle size={17} strokeWidth={2} />
@@ -8424,7 +8482,7 @@ function StaffView({ role, currentRole }) {
   );
 }
 
-function AccountsReportsDashboard({ role, report, from, to, setFrom, setTo, exportFormat, setExportFormat, exportReport, message }) {
+function AccountsReportsDashboard({ role, report, loading, periodFilter, from, to, setFrom, setTo, exportFormat, setExportFormat, exportReport, message }) {
   const [activeTab, setActiveTab] = useState('Commercial Activity');
   const summary = report.summary;
   // Ranked on what customers have paid; an invoice nobody has paid on leaves its
@@ -8465,7 +8523,7 @@ function AccountsReportsDashboard({ role, report, from, to, setFrom, setTo, expo
     { label: 'Inventory Alerts', value: summary.lowStockCount, detail: 'Low or out of stock', color: summary.lowStockCount ? '#8a3520' : '#2a7d4f', bg: summary.lowStockCount ? '#fff5f0' : '#f0faf4', icon: <Boxes size={17} strokeWidth={1.5} />, trending: false },
   ];
   return (
-    <div className="os-page">
+    <div className="os-page" aria-busy={loading || undefined} style={loading ? { opacity: 0.55, transition: 'opacity .15s' } : undefined}>
       {/* Page Header */}
       <div className="os-page-header">
         <div className="os-page-title">
@@ -8501,7 +8559,8 @@ function AccountsReportsDashboard({ role, report, from, to, setFrom, setTo, expo
           <Filter size={16} strokeWidth={1.5} style={{ color: '#c97b08' }} />
           <div><strong>Report Builder</strong><p>Filter by date range and export format</p></div>
         </div>
-        <div className="os-card-body os-grid-2" style={{ paddingBottom: 18 }}>
+        <div className={periodFilter ? 'os-card-body' : 'os-card-body os-grid-2'} style={{ paddingBottom: 18 }}>
+          {periodFilter || (<>
           <label className="os-field">
             <span>From</span>
             <input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} />
@@ -8509,7 +8568,7 @@ function AccountsReportsDashboard({ role, report, from, to, setFrom, setTo, expo
           <label className="os-field">
             <span>To</span>
             <input type="date" value={to} min={from} max={todayIso()} onChange={(event) => setTo(event.target.value)} />
-          </label>
+          </label></>)}
           {/* Payment Status and Approval Status selects stood here with no
               handler behind them: choosing "Unpaid" left the report, and the
               file it exports, showing everything. The date range and the tabs
@@ -9033,20 +9092,35 @@ function AccountsReportsDashboard({ role, report, from, to, setFrom, setTo, expo
 
 function ReportsView({ role }) {
   const now = new Date();
-  const [from, setFrom] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`);
-  const [to, setTo] = useState(todayIso());
+  // The Owner and Admin pick a period as they do on the Overview, and it opens
+  // on Today; the Accountant keeps choosing two dates.
+  const usesPeriods = ['owner', 'admin', 'accounts'].includes(role);
+  const [period, setPeriod] = useState('today');
+  const [customFrom, setCustomFrom] = useState(`${todayIso().slice(0, 7)}-01`);
+  const [customTo, setCustomTo] = useState(todayIso());
+  const [datesFrom, setFrom] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`);
+  const [datesTo, setTo] = useState(todayIso());
+  const { from, to } = usesPeriods ? reportRange(period, customFrom, customTo) : { from: datesFrom, to: datesTo };
+  const periodFilter = usesPeriods ? (
+    <ReportPeriodFilter period={period} onPeriod={setPeriod} from={customFrom} to={customTo} onFrom={setCustomFrom} onTo={setCustomTo} />
+  ) : null;
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [exportFormat, setExportFormat] = useState('csv');
 
+  // Only the newest request may fill the page, so quickly switching periods can
+  // never leave figures from an earlier one on screen.
+  const requestId = useRef(0);
   const loadReport = () => {
+    requestId.current += 1;
+    const mine = requestId.current;
     setLoading(true);
     setMessage('');
     api.get('/oms/reports/end-of-period', { params: { from, to } })
-      .then((response) => setReport(response.data?.data?.report || null))
-      .catch((error) => setMessage(error.response?.data?.message || 'Unable to load report.'))
-      .finally(() => setLoading(false));
+      .then((response) => { if (mine === requestId.current) setReport(response.data?.data?.report || null); })
+      .catch((error) => { if (mine === requestId.current) setMessage(error.response?.data?.message || 'Unable to load report.'); })
+      .finally(() => { if (mine === requestId.current) setLoading(false); });
   };
 
   useEffect(() => { loadReport(); }, [from, to]);
@@ -9105,10 +9179,10 @@ function ReportsView({ role }) {
       <div style={{ padding: '32px 18px', textAlign: 'center', color: '#8a7a6a', fontSize: 13 }}>Loading report…</div>
     </div>
   );
-  if ((role === 'accounts' || role === 'owner') && report) return <AccountsReportsDashboard role={role} report={report} from={from} to={to} setFrom={setFrom} setTo={setTo} exportFormat={exportFormat} setExportFormat={setExportFormat} exportReport={exportReport} message={message} />;
+  if ((role === 'accounts' || role === 'owner') && report) return <AccountsReportsDashboard role={role} report={report} loading={loading} periodFilter={periodFilter} from={from} to={to} setFrom={setFrom} setTo={setTo} exportFormat={exportFormat} setExportFormat={setExportFormat} exportReport={exportReport} message={message} />;
 
   return (
-    <div className="os-page">
+    <div className="os-page" aria-busy={loading || undefined} style={loading ? { opacity: 0.55, transition: 'opacity .15s' } : undefined}>
       {/* Page Header */}
       <div className="os-page-header">
         <div className="os-page-title">
@@ -9145,7 +9219,8 @@ function ReportsView({ role }) {
             </button>
           </div>
         </div>
-        <div className="os-card-body os-grid-2">
+        <div className={periodFilter ? 'os-card-body' : 'os-card-body os-grid-2'}>
+          {periodFilter || (<>
           <label className="os-field">
             <span>From</span>
             <input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} />
@@ -9153,7 +9228,7 @@ function ReportsView({ role }) {
           <label className="os-field">
             <span>To</span>
             <input type="date" value={to} min={from} max={todayIso()} onChange={(event) => setTo(event.target.value)} />
-          </label>
+          </label></>)}
         </div>
         {message ? (
           <div style={{ margin: '0 18px 18px', display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderRadius: 8, background: '#fff5f0', border: '1px solid #f3d5cc', fontSize: 13, color: '#8a3520' }} role="status">

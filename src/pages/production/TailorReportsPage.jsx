@@ -3,10 +3,11 @@ import { Scissors, Award, Clock, CheckCircle, ArrowLeft, ChevronRight, Users, Se
 import { api } from '../../lib/api';
 import {
   LOG_PERIODS, periodWindow, previousWindow, withinWindow,
-  worksOnJob, scoresForTailor, changeAgainst, changeLabel, todayIso, tailorFinishedAt, tailorDueDateOf,
+  worksOnJob, scoresForTailor, changeAgainst, changeLabel, todayIso, tailorFinishedAt, tailorDueDateOf, tailorTiming,
 } from '../../utils/oms';
 import { downloadCsv, csvStamp } from '../../utils/csv';
 import { TargetHistory } from '../../components/oms/TailorTargets';
+import WeekLogDetails from '../../components/oms/WeekLogDetails';
 
 // Production could see what was on the board today but nothing about how a
 // tailor had been doing. This reads a period — week, month, quarter, year or a
@@ -28,7 +29,9 @@ const departmentLabel = (person) => departmentsOf(person).join(', ') || 'No depa
 const measure = (jobs, tailorName, tailorDepartments = []) => {
   const mine = jobs.filter((job) => worksOnJob(job, tailorName));
   const finishedAt = (job) => tailorFinishedAt(job, tailorName, tailorDepartments);
-  const finished = mine.filter((job) => READY.includes(job.status) || finishedAt(job));
+  // Finished is the orders whose status is Ready, and still in hand is the rest of
+  // the list, so the figures always agree with the statuses shown beneath them.
+  const finished = mine.filter((job) => READY.includes(job.status));
   const scores = finished.flatMap((job) => scoresForTailor(job, tailorName));
   // Against the date Production gave this tailor for their own department.
   const dueFor = (job) => tailorDueDateOf(job, tailorName, tailorDepartments);
@@ -54,10 +57,12 @@ const Figure = ({ label, value, detail, tone = 'plain' }) => (
 
 export default function TailorReportsPage({ mode = 'list', productionJobs = [] }) {
   const [staff, setStaff] = useState([]);
-  const [period, setPeriod] = useState('month');
+  const [period, setPeriod] = useState('week');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState(todayIso());
   const [openTailor, setOpenTailor] = useState(null);
+  // The week whose finished jobs are open in the pop-up.
+  const [openWeek, setOpenWeek] = useState('');
   // The list is narrowed to the tailors whose name matches what is typed, as it is typed.
   const [search, setSearch] = useState('');
 
@@ -118,7 +123,7 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#8a7a6a' }}>
           <button
             type="button"
-            onClick={() => setOpenTailor(null)}
+            onClick={() => { setOpenTailor(null); setOpenWeek(''); }}
             style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', color: '#5a4e42', cursor: 'pointer', fontSize: 13, padding: 0, fontWeight: 500 }}
           >
             <ArrowLeft size={14} /> Tailor list
@@ -138,7 +143,7 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
         </div>
 
         <div className="os-card">
-          <div className="os-card-body"><TargetHistory staffId={openTailor.id} title="Weekly target record" /></div>
+          <div className="os-card-body"><TargetHistory staffId={openTailor.id} title="Weekly Target Record" onOpenWeek={setOpenWeek} /></div>
         </div>
 
         <PeriodBar {...{ period, setPeriod, from, setFrom, to, setTo }} />
@@ -175,13 +180,21 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
               <tbody>
                 {mine.length ? mine.map((job) => {
                   const scores = scoresForTailor(job, openTailor.displayName);
+                  const dueDate = tailorDueDateOf(job, openTailor.displayName, departmentsOf(openTailor));
+                  // Only for work marked Ready: when this tailor marked it, against the date they were given.
+                  const timing = READY.includes(job.status)
+                    ? tailorTiming(tailorFinishedAt(job, openTailor.displayName, departmentsOf(openTailor)) || job.updatedAt, dueDate)
+                    : null;
                   return (
                     <tr key={job.id || job.invoiceNumber}>
                       <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{job.invoiceNumber}</td>
                       <td>{job.customer}</td>
                       <td>{job.item || '—'}</td>
                       <td>{job.status}</td>
-                      <td>{tailorDueDateOf(job, openTailor.displayName, departmentsOf(openTailor)) ? new Date(`${tailorDueDateOf(job, openTailor.displayName, departmentsOf(openTailor))}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : 'Not set'}</td>
+                      <td>
+                        {dueDate ? new Date(`${dueDate}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : 'Not set'}
+                        {timing ? <small className={`task-timing ${timing === 'Delayed' ? 'is-late' : 'is-on-time'}`} style={{ marginLeft: 8 }}>{timing}</small> : null}
+                      </td>
                       <td>{scores.length ? `${scores.join(', ')} / 10` : '—'}</td>
                     </tr>
                   );
@@ -192,6 +205,7 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
             </table>
           </div>
         </div>
+        {openWeek ? <WeekLogDetails weekStart={openWeek} staffId={openTailor.id} onClose={() => setOpenWeek('')} /> : null}
       </div>
     );
   }

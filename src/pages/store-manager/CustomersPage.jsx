@@ -301,6 +301,7 @@ export default function StoreManagerCustomersPage({ sentInvoices = [], onNavigat
             {['All Customers', 'Returning', 'New', 'Measurements Saved', 'No Measurements'].map((item) => (
               <button
                 key={item}
+                aria-pressed={segment === item}
                 onClick={() => setSegment(item)}
                 style={{
                   padding: '7px 14px', borderRadius: 20, fontSize: 12, fontWeight: 600,

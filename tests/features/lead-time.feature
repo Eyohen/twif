@@ -36,6 +36,7 @@ Feature: Store Manager lead time, On Time or Delayed
     Given an order with a delivery date yesterday that Production has marked ready
     And I am signed in as the <role>
     When I open the Reports page
+    And I set the report dates from the start of this month to today
     And I look at the store lead-time performance
     Then the Lekki row should match the stores' figures from the server
     And the on-time and delayed percentages should add up to 100 for stores with orders

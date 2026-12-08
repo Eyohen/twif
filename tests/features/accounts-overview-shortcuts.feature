@@ -15,12 +15,12 @@ Feature: The Accountant's Overview headers lead to the matching filtered page
       | Total Invoiced        | All Invoices       |
       | Total Revenue         | Fully / Partially Paid |
 
-  Scenario: Approved opens every approved invoice, whenever it was approved
+  Scenario: Approved opens the approved invoices for the period the Overview shows
     Given I am signed in as the Accountant
     When I click the "Approved" header on the Overview
     Then I should be on the Accounts Invoices page
     And the "Approved" filter should be selected
-    And the invoice period should read "All Time"
+    And the invoice period should read "Today"
     And the Approved header count should equal the Approved filter's count
 
   Scenario: The Approved header is not labelled as this month's

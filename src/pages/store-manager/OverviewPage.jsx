@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import LeadTimePerformance from '../../components/oms/LeadTimePerformance';
 import { FileText, Package, Bell, TrendingUp, Clock, CheckCircle, AlertCircle } from 'lucide-react';
-import { isOrder, invoiceApprovalStatus, isFullyPaid, filterByPeriod, addDaysIso, todayIso, money, toNumber } from '../../utils/oms';
+import { isOrder, invoiceApprovalStatus, invoiceDisplayApproval, isFullyPaid, filterByPeriod, addDaysIso, todayIso, money, toNumber } from '../../utils/oms';
 import { api } from '../../lib/api';
+import { periodParams } from '../../utils/periodNav';
 import PeriodFilter, { initialCustomRange } from '../../components/oms/PeriodFilter';
 
 const PERIOD_NAMES = { today: 'Today', yesterday: 'Yesterday', week: 'This Week', month: 'This Month', custom: 'In Range' };
@@ -40,7 +41,7 @@ export default function StoreManagerOverviewPage({ sentInvoices = [], production
   const owedInPeriod = periodInvoices.filter((invoice) => !isFullyPaid(invoice) && toNumber(invoice.total) > 0);
   const owedAmount = owedInPeriod.reduce((sum, invoice) => sum + Math.max(0, toNumber(invoice.total) - toNumber(invoice.paid)), 0);
   const readyInPeriod = filterByPeriod(readyJobs, (job) => (String(job.delivery || '').slice(0, 10) ? `${String(job.delivery).slice(0, 10)}T12:00:00` : null), period, range.from, range.to);
-  const pendingApproval = sentInvoices.filter((invoice) => invoiceApprovalStatus(invoice) === 'Pending Accounts');
+  const pendingApproval = sentInvoices.filter((invoice) => invoiceDisplayApproval(invoice) === 'Pending Accounts');
   // Counted against the customer register, since this tile links there.
   const customersWithoutMeasurements = customers.filter((customer) => !customer.measurementsAdded).length;
   const activities = [...periodInvoices]
@@ -61,11 +62,13 @@ export default function StoreManagerOverviewPage({ sentInvoices = [], production
   ];
   const readyWithoutDate = readyJobs.length - readyWithDate.length;
 
+  // Each tile opens its page on the period chosen above.
+  const carry = periodParams(period, range.from, range.to);
   const kpis = [
-    { Icon: FileText, label: `Orders ${periodName}`, value: periodOrders.length, detail: money.format(periodValue), tone: 'blue', dest: 'Orders' },
-    { Icon: TrendingUp, label: `Awaiting Payment ${periodName}`, value: owedInPeriod.length, detail: `${money.format(owedAmount)} still owed`, tone: 'gold', dest: 'Invoices', params: { status: 'AwaitingPayment' } },
-    { Icon: Package, label: `Ready for Pickup ${periodName}`, value: readyInPeriod.length, detail: 'Ready and due for collection', tone: 'green', dest: 'Orders', params: { filter: 'Ready for Collection' } },
-    { Icon: FileText, label: `Invoices ${periodName}`, value: periodInvoices.length, detail: `${money.format(periodInvoiced)} invoiced`, tone: 'purple', dest: 'Invoices' },
+    { Icon: FileText, label: `Orders ${periodName}`, value: periodOrders.length, detail: money.format(periodValue), tone: 'blue', dest: 'Orders', params: { ...carry } },
+    { Icon: TrendingUp, label: `Awaiting Payment ${periodName}`, value: owedInPeriod.length, detail: `${money.format(owedAmount)} still owed`, tone: 'gold', dest: 'Invoices', params: { status: 'AwaitingPayment', ...carry } },
+    { Icon: Package, label: `Ready for Pickup ${periodName}`, value: readyInPeriod.length, detail: 'Ready and due for collection', tone: 'green', dest: 'Orders', params: { filter: 'Ready for Collection', ...carry } },
+    { Icon: FileText, label: `Invoices ${periodName}`, value: periodInvoices.length, detail: `${money.format(periodInvoiced)} invoiced`, tone: 'purple', dest: 'Invoices', params: { status: 'All', ...carry } },
   ];
 
   const pendingItems = [

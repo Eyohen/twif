@@ -101,7 +101,9 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
     return marked.length ? new Date(Math.max(...marked)) : new Date(job.completedAt);
   };
   const withDueDate = completedJobs.filter((job) => job.dueDate);
-  const onTime = withDueDate.filter((job) => finishedBy(job) <= new Date(`${job.dueDate}T23:59:59`));
+  // The same rule as the On Time / Delayed beside each job below, so the two cannot
+  // disagree: a due date that arrives as a full timestamp is read by its date.
+  const onTime = withDueDate.filter((job) => tailorTiming(finishedBy(job), job.dueDate) === 'On Time');
 
   // The weeks around the one on screen, as the server counts them. A week that
   // has not happened yet has no count to show, as opposed to none.
@@ -220,7 +222,7 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
 
       {/* Earlier weeks, each with the target that applied and how it came out. */}
       <div className="os-card">
-        <div className="os-card-body"><TargetHistory title="Previous weeks" onOpenWeek={setOpenWeek} /></div>
+        <div className="os-card-body"><TargetHistory title="Weekly Target Record" onOpenWeek={setOpenWeek} /></div>
       </div>
 
       {/* Completed Jobs Table */}

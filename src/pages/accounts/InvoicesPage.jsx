@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Clock, CheckCircle, Flag, DollarSign, FileText } from 'lucide-react';
 import { money, invoiceReviewLabel, amountReceived, amountOutstanding, formatMoment, byRecentUpdate, filterByPeriod } from '../../utils/oms';
+import { periodFromParams } from '../../utils/periodNav';
 import PeriodFilter, { DEFAULT_PERIODS, ALL_TIME, initialCustomRange } from '../../components/oms/PeriodFilter';
 import { Status } from '../../components/oms/Common';
 import InvoiceActionConfirmModal from '../../components/oms/InvoiceActionConfirmModal';
@@ -31,13 +32,15 @@ const OVERVIEW_FILTERS = {
 export default function AccountsInvoicesPage({ sentInvoices = [], onApproveInvoice, onInvoiceUpdated, currentRole, releasePercent }) {
   // Everything the page counts and lists reads over the invoices created in the
   // period chosen; the full set is kept for opening one invoice by its number.
-  const [period, setPeriod] = useState('all');
-  const [range, setRange] = useState(initialCustomRange);
+  // The Overview opens this page on the period its figures were counted over.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const carried = periodFromParams(searchParams, ['all', 'today', 'week', 'month', 'year', 'custom']);
+  const [period, setPeriod] = useState(carried.period);
+  const [range, setRange] = useState(carried.range);
   const invoices = useMemo(
     () => filterByPeriod(sentInvoices, (invoice) => invoice.createdAt || invoice.invoiceDate, period, range.from, range.to),
     [sentInvoices, period, range]
   );
-  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState('All Invoices');
   const [storeFilter, setStoreFilter] = useState('All Stores');

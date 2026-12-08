@@ -11617,3 +11617,7 @@ tbody tr td { border-bottom: 1px solid #f0ece6; }
 .tailor-assign-save button { padding: 8px 16px; border: none; border-radius: 8px; background: #1a1611; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
 .tailor-assign-save button:disabled { opacity: 0.45; cursor: not-allowed; }
 .tailor-assign-problem { color: #c2453a; font-size: 12px; font-weight: 600; }
+
+.owner-kpi.is-link { cursor: pointer; }
+.owner-kpi.is-link:hover { border-color: #e7a62d; }
+.owner-kpi.is-link:focus-visible { outline: 2px solid #c97b08; outline-offset: 2px; }

@@ -131,7 +131,8 @@ Given('the Store Manager raises an order sheet with fabric and measurements', as
   const fillLabelled = async (label, value) => {
     const field = this.page.locator('label').filter({ hasText: label }).first();
     const box = field.locator('input, textarea').first();
-    if (await box.count()) await box.fill(value);
+    // The garment comes from the invoice and is read-only; only the fields left to the sheet are typed.
+    if (await box.count() && await box.isEditable()) await box.fill(value);
   };
 
   await fillLabelled('Garment', 'Three-piece suit');

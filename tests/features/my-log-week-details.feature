@@ -20,12 +20,12 @@ Feature: A tailor can open a weekly log to see the jobs finished in it
     And the first tailor's own list should include it
     And the extra tailor is removed
 
-  Scenario Outline: The <role> cannot read a tailor's weekly job log
+  Scenario Outline: The <role> cannot read a tailor's weekly job log (only Owner, Admin and Production Manager can, for a tailor they name)
     Given I have the <role> signed in through the API
     When they ask for a tailor's weekly jobs
     Then the request should be refused as not allowed
 
     Examples:
-      | role               |
-      | Owner              |
-      | Production Manager |
+      | role          |
+      | Store Manager |
+      | Accountant    |

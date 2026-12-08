@@ -82,6 +82,13 @@ const cardValue = async (page, label) => {
   return Number(String(text.match(/₦\s?([\d,]+(?:\.\d+)?)/)?.[1] || 'NaN').replaceAll(',', ''));
 };
 
+// The Owner and Admin open on Today; the Accountant picks dates and has no buttons.
+When('I show this month on the Reports page', async function () {
+  const button = this.page.locator('.owner-period-filter').getByRole('button', { name: 'This Month', exact: true });
+  if (await button.count()) await button.click();
+  await expect(this.page.locator('.os-page[aria-busy="true"]')).toHaveCount(0, { timeout: 20000 });
+});
+
 Then('there should be a Total Invoice figure and a Total Revenue figure', async function () {
   await expect(this.page.getByText('Total Invoice', { exact: true })).toBeVisible({ timeout: 20000 });
   await expect(this.page.getByText('Total Revenue', { exact: true })).toBeVisible();
