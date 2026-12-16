@@ -10434,10 +10434,12 @@ function App() {
     // Someone who stays on one page never triggers either of those, so what
     // another person did meanwhile — an invoice deleted or archived, an order
     // approved — stayed on their screen until they happened to move. Ask again
-    // once a minute while the app is on screen.
+    // every few minutes while the app is on screen. Every read pulls the whole
+    // order list, so this is kept slow; a minute was enough to load the server
+    // with everyone's screens asking at once.
     const poll = window.setInterval(() => {
       if (document.visibilityState === 'visible') setRefreshTick((tick) => tick + 1);
-    }, 60 * 1000);
+    }, 5 * 60 * 1000);
 
     return () => {
       window.clearInterval(poll);
