@@ -6257,7 +6257,7 @@ function AllocatedFabricActions({ job, item, itemIndex, itemLabel, inventory, de
 // customer's own and privately sourced fabric, the last two having no id.
 const fabricKeyOf = (entry) => (entry.privateSupplied ? 'private-supplied' : entry.clientSupplied ? 'client-supplied' : entry.fabricId);
 
-function DepartmentFabricPicker({ fabrics, inventory, allocated, readOnly = false, departmentLabel, storeKey, onQuantity, onRemove, onAdd }) {
+function DepartmentFabricPicker({ fabrics, inventory, allocated, readOnly = false, canRevoke = false, onRevoke, departmentLabel, storeKey, onQuantity, onRemove, onAdd }) {
   // Typing narrows the list by SKU, name or type, so a code like 0002 finds
   // its fabric without scrolling through everything held.
   const [search, setSearch] = useState('');
@@ -6279,7 +6279,14 @@ function DepartmentFabricPicker({ fabrics, inventory, allocated, readOnly = fals
                 {entry.clientSupplied ? <span className="fabric-supplied">{entry.privateSupplied ? 'Private' : 'Customer\'s own'}</span> : (
                   <label><input type="number" min="0" step="0.01" value={entry.quantity ?? ''} disabled={allocated || readOnly} onChange={(event) => onQuantity(entry.fabricId, event.target.value)} aria-label={`How much ${entry.name} this department needs`} /><span>{entry.unit || 'units'}</span></label>
                 )}
-                <button type="button" disabled={allocated || readOnly} onClick={() => onRemove(fabricKeyOf(entry))} aria-label={`Remove ${entry.name}`}>×</button>
+                {/* Once fabric has been released it can only be taken back by the Owner or
+                    Admin, and the button works for them. Everyone else is not shown a
+                    button that would do nothing. */}
+                {allocated && !readOnly ? (canRevoke ? (
+                  <button type="button" onClick={() => onRevoke?.(fabricKeyOf(entry), entry.name)} aria-label={`Revoke ${entry.name}`} title="Take this fabric off the job">×</button>
+                ) : null) : (
+                  <button type="button" disabled={readOnly} onClick={() => onRemove(fabricKeyOf(entry))} aria-label={`Remove ${entry.name}`}>×</button>
+                )}
                 {short ? <p>Only {available} {stock?.unit} left.</p> : null}
               </li>
             );
@@ -6805,6 +6812,32 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
     const firstDepartment = item?.departments?.[0];
     return fabrics.filter((entry) => entry.departmentKey === departmentKey
       || (!entry.departmentKey && departmentKey === firstDepartment));
+  };
+
+  // Owner or Admin taking one released fabric off a garment: the server puts a
+  // stock fabric back where it came from, and leaves client and private
+  // supplied fabric out of the stock records altogether.
+  const revokeFabric = async (itemIndex, fabricKey, fabricName) => {
+    if (!jobModal?.trackingToken) return;
+    const label = itemIndex !== undefined ? (jobModal.items?.[itemIndex]?.item || `Item ${itemIndex + 1}`) : jobModal.item;
+    if (!window.confirm(`Take ${fabricName || 'this fabric'} off ${label}? ${['client-supplied', 'private-supplied'].includes(fabricKey) ? 'Nothing goes back to stock.' : 'It goes back to stock.'}`)) return;
+    try {
+      const response = await api.post('/oms/fabrics/allocate/release', {
+        trackingToken: jobModal.trackingToken,
+        fabricKey,
+        ...(itemIndex !== undefined ? { itemIndex, itemName: label } : {}),
+      });
+      const data = response.data?.data || {};
+      const sheet = data.orderSheet || {};
+      const changes = Object.fromEntries(['items', 'fabrics', 'fabricAllocated', 'fabricAllocations', 'fabric', 'fabricId', 'fabricUsage', 'fabricUnit']
+        .filter((key) => sheet[key] !== undefined).map((key) => [key, sheet[key]]));
+      setJobModal((current) => ({ ...current, ...changes }));
+      onUpdateJob(jobModal.id, changes);
+      api.get('/oms/fabrics').then((fresh) => setInventory(fresh.data?.data?.fabrics || [])).catch(() => {});
+      notify(`${fabricName || 'The fabric'} was taken off ${label}${data.restored?.length ? `; ${data.restored.map((line) => `${line.quantity} ${line.unit || ''} of ${line.name}`.replace(/\s+/g, ' ')).join(', ')} returned to stock` : ''}`, 'success');
+    } catch (error) {
+      notify(error.response?.data?.message || 'The fabric could not be taken off', 'error');
+    }
   };
 
   const itemFabricAllocated = (itemIndex) => (
@@ -7690,6 +7723,8 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                             inventory={inventory}
                             allocated={itemAllocated}
                             readOnly={completedJob}
+                            canRevoke={canOverrideHold && Boolean(jobModal.trackingToken)}
+                            onRevoke={(fabricKey, fabricName) => revokeFabric(itemIndex, fabricKey, fabricName)}
                             departmentLabel={config?.label || departmentKey}
                             storeKey={String(jobModal.storeKey || jobModal.store || '').trim().toLowerCase().replace(/\s+store$/i, '').replace(/[^a-z0-9]+/g, '-')}
                             onQuantity={(fabricId, quantity) => setItemFabricQuantity(itemIndex, departmentKey, fabricId, quantity)}

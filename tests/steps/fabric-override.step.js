@@ -31,6 +31,8 @@ const reopen = async (world) => {
   await expect(world.page.locator('.department-status').first()).toBeVisible({ timeout: 20000 });
 };
 
+Given('the fabric is chosen on the job before it is released', function () { this.chooseFabricFirst = true; });
+
 Given('the Inventory Manager has allocated {int} yards of one fabric to an order', async function (yards) {
   const stamp = Date.now().toString().slice(-6);
   const invoiceNumber = `INVFAB${stamp}`;
@@ -89,6 +91,14 @@ Given('the Inventory Manager has allocated {int} yards of one fabric to an order
   if (!this.fabricToken) this.fabricToken = (await readOrder(this)).trackingToken;
   expect(this.fabricToken, 'the order sheet has no tracking token').toBeTruthy();
 
+  // As on a real job, Production chooses the fabric on the garment before
+  // Inventory releases it, so the choice is on the job when it is released.
+  if (this.chooseFabricFirst) {
+    const chosen = await owner.patch(`${API_URL}/oms/jobs/${invoiceNumber}/fabrics`, {
+      data: { items: [{ index: 0, fabrics: [{ fabricId: this.firstFabric, quantity: yards, departmentKey: department.key }] }] },
+    });
+    expect(chosen.ok(), JSON.stringify(await chosen.json().catch(() => ({})))).toBe(true);
+  }
   const allocated = await inventory.post(`${API_URL}/oms/fabrics/allocate`, {
     data: { trackingToken: this.fabricToken, itemIndex: 0, itemName: 'Fabric suit', tailorName: ACCOUNTS.Tailor.name, fabrics: [{ fabricId: this.firstFabric, quantity: yards }] },
   });
@@ -184,4 +194,41 @@ async function tryBoth(world, role) {
 Then('both requests should be refused as not allowed', async function () {
   expect(this.replaceAttempt.status()).toBe(403);
   expect(this.removeAttempt.status()).toBe(403);
+});
+
+// The cross beside a fabric on a released job: it works for the Owner and Admin
+// and is not shown to anyone else.
+When('I revoke the allocated fabric with the cross beside it', async function () {
+  this.page.once('dialog', (dialog) => dialog.accept());
+  await this.page.locator('.department-fabric-picker').getByRole('button', { name: /^Revoke / }).first().click();
+  await expect(this.page.locator('.fabric-correction')).toHaveCount(0, { timeout: 15000 });
+});
+
+When('I open that order in Production without correction tools', async function () {
+  await this.page.goto(`${this.rolePath('Production')}?invoice=${this.fabricInvoice}`);
+  await this.page.waitForLoadState('networkidle');
+  await expect(this.page.locator('.department-fabric-picker').first()).toBeVisible({ timeout: 20000 });
+});
+
+Then('there should be no cross to remove or revoke the allocated fabric', async function () {
+  await expect(this.page.locator('.department-fabric-picker').getByRole('button', { name: /^(Remove|Revoke) / })).toHaveCount(0);
+  await expect(this.page.locator('.fabric-correction')).toHaveCount(0);
+});
+
+When('the Owner allocates both fabrics to it instead', async function () {
+  const owner = await this.api('Owner');
+  const response = await owner.post(`${API_URL}/oms/fabrics/allocate`, {
+    data: { trackingToken: this.fabricToken, itemIndex: 0, itemName: 'Fabric suit', override: true, fabrics: [{ fabricId: this.firstFabric, quantity: 4 }, { fabricId: this.otherFabric, quantity: 3 }] },
+  });
+  expect(response.ok(), JSON.stringify(await response.json().catch(() => ({})))).toBe(true);
+  await owner.dispose();
+});
+
+When('the Owner revokes only the first fabric through the API', async function () {
+  const owner = await this.api('Owner');
+  const response = await owner.post(`${API_URL}/oms/fabrics/allocate/release`, {
+    data: { trackingToken: this.fabricToken, itemIndex: 0, fabricKey: this.firstFabric },
+  });
+  expect(response.ok(), JSON.stringify(await response.json().catch(() => ({})))).toBe(true);
+  await owner.dispose();
 });

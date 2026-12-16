@@ -48,3 +48,38 @@ Feature: Owner and Admin can correct fabric the Inventory Manager has allocated
       | role              |
       | Inventory Manager |
       | Store Manager     |
+
+  Scenario Outline: The <role> revokes the allocation with the cross beside the fabric
+    Given the fabric is chosen on the job before it is released
+    And the Inventory Manager has allocated 4 yards of one fabric to an order
+    And I am signed in as the <role>
+    When I open that order in Production
+    And I revoke the allocated fabric with the cross beside it
+    Then that fabric should be back in stock
+    And the order should have no allocation records for it
+    And the garment should show no fabric released
+
+    Examples:
+      | role          |
+      | Owner         |
+      | Administrator |
+
+  Scenario Outline: The <role> sees no cross beside fabric that has been released
+    Given the fabric is chosen on the job before it is released
+    And the Inventory Manager has allocated 4 yards of one fabric to an order
+    And I am signed in as the <role>
+    When I open that order in Production without correction tools
+    Then there should be no cross to remove or revoke the allocated fabric
+    And the first fabric should still be allocated and its stock unchanged
+
+    Examples:
+      | role               |
+      | Production Manager |
+
+  Scenario: Revoking one of two allocated fabrics returns only that one
+    Given the Inventory Manager has allocated 4 yards of one fabric to an order
+    When the Owner allocates both fabrics to it instead
+    And the Owner revokes only the first fabric through the API
+    Then the first fabric should be back in stock
+    And the order should record only the other fabric
+    And the other fabric should have 3 yards less in stock
