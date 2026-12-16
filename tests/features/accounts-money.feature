@@ -22,6 +22,25 @@ Feature: Recording what a customer actually paid
     Then the payment should be refused for being more than is owed
     And the invoice should still have nothing recorded against it
 
+  # A figure that makes no sense is refused in words on the form, not silently.
+  Scenario Outline: The payment form says why an amount "<amount>" is not accepted
+    Given an invoice for 50000 that nothing has been paid against
+    When the Accountant tries to record the amount "<amount>" on the payment form
+    Then the payment form should say "<notice>"
+    And the invoice should still have nothing recorded against it
+
+    Examples:
+      | amount | notice                              |
+      | -500   | A payment cannot be a negative amount |
+      | 0      | Enter an amount greater than zero    |
+      | 90000  | That is more than the                |
+      | 100.123 | at most two decimal places           |
+
+  Scenario: A payment with kobo is recorded exactly
+    Given an invoice for 50000 that nothing has been paid against
+    When the Accountant records 20000.5 received on it
+    Then the invoice should be part paid with 20000.5 recorded
+
   # Payment is a production gate, so who may write the figure matters.
   Scenario: A tailor cannot record a payment
     Given an invoice for 50000 that nothing has been paid against

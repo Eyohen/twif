@@ -6,7 +6,9 @@ export const REPORT_PERIODS = [
   ['yesterday', 'Yesterday'],
   ['today', 'Today'],
   ['week', 'This Week'],
+  ['lastWeek', 'Last Week'],
   ['month', 'This Month'],
+  ['lastMonth', 'Last Month'],
   ['year', 'This Year'],
   ['custom', 'Custom'],
 ];
@@ -22,11 +24,12 @@ export const reportRange = (period, customFrom, customTo) => {
   const y = today.getFullYear();
   const m = today.getMonth();
   if (period === 'yesterday') { const day = at(y, m, today.getDate() - 1); return { from: day, to: day }; }
-  if (period === 'week') {
-    const monday = today.getDate() - ((today.getDay() + 6) % 7);
+  if (period === 'week' || period === 'lastWeek') {
+    const monday = today.getDate() - ((today.getDay() + 6) % 7) - (period === 'lastWeek' ? 7 : 0);
     return { from: at(y, m, monday), to: at(y, m, monday + 6) };
   }
   if (period === 'month') return { from: at(y, m, 1), to: at(y, m + 1, 0) };
+  if (period === 'lastMonth') return { from: at(y, m - 1, 1), to: at(y, m, 0) };
   if (period === 'year') return { from: at(y, 0, 1), to: at(y, 11, 31) };
   if (period === 'custom') return { from: customFrom, to: customTo || customFrom };
   const day = isoOf(today);

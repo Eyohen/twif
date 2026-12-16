@@ -1,6 +1,6 @@
 import { Given, When, Then } from '@cucumber/cucumber';
 import { expect, request } from '@playwright/test';
-import { ACCOUNTS, API_URL } from '../support/world.js';
+import { ACCOUNTS, API_URL, APP_URL } from '../support/world.js';
 
 When('I ask the API for the customer list with no token', async function () {
   const client = await request.newContext();
@@ -438,4 +438,44 @@ Then('a fresh staff list should retain both names independently', async function
   await owner.dispose();
   expect(saved?.fullName).toBe(this.editedFullName);
   expect(saved?.displayName).toBe(this.editedDisplayName);
+});
+
+Given('they have the app open', async function () {
+  await this.page.goto(`${APP_URL}/login`);
+  await this.page.evaluate(([phone, name, token]) => {
+    window.localStorage.setItem('twif_oms_session', JSON.stringify({ role: 'accounts', phone, label: 'Accountant', name }));
+    window.localStorage.setItem('twif_oms_last_active', String(Date.now()));
+    window.localStorage.setItem('twif_access_token', token);
+  }, [this.probe.phone, this.probe.displayName, this.probeToken]);
+  await this.page.goto(`${APP_URL}/accounts/overview`);
+  await this.page.waitForURL(/\/accounts\/overview$/, { timeout: 20000 });
+});
+
+When('the Owner deactivates their account', async function () {
+  const owner = await this.api('Owner');
+  const response = await owner.patch(`${API_URL}/oms/staff/${this.probeId}`, { data: { status: 'deactivated' } });
+  expect(response.status(), 'the account could not be deactivated').toBe(200);
+  await owner.dispose();
+});
+
+When('they open another page in the app', async function () {
+  // Moving to another page asks the server for its data, which refuses the account.
+  // (If a background request has already ended the session there is nothing left to click.)
+  await this.page.getByText('Invoices', { exact: true }).first().click({ timeout: 4000 }).catch(() => {});
+});
+
+Then('they should be back on the login page with a notice that the account was deactivated', async function () {
+  await expect(this.page).toHaveURL(/\/login$/, { timeout: 20000 });
+  await expect(this.page.getByText(/account has been deactivated/i)).toBeVisible();
+  expect(await this.page.evaluate(() => window.localStorage.getItem('twif_access_token'))).toBeFalsy();
+});
+
+Then('their old session should be refused by the API', async function () {
+  const client = await request.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${this.probeToken}` } });
+  const response = await client.get(`${API_URL}/oms/customers`);
+  await client.dispose();
+  expect(response.status()).toBe(403);
+  const owner = await this.api('Owner');
+  await owner.delete(`${API_URL}/oms/staff/${this.probeId}`);
+  await owner.dispose();
 });

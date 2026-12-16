@@ -11,7 +11,7 @@ const readOrder = async (world) => {
   return (body?.data?.invoices || []).find((invoice) => invoice.invoiceNumber === world.readyInvoice);
 };
 
-export async function raiseOrder(world, { withOtherDepartment }) {
+export async function raiseOrder(world, { withOtherDepartment, noEmail = false }) {
   const stamp = Date.now().toString().slice(-6);
   const invoiceNumber = `INVRDY${stamp}`;
   const customer = `Ready Customer ${stamp}`;
@@ -34,10 +34,10 @@ export async function raiseOrder(world, { withOtherDepartment }) {
   await client.post(`${API_URL}/oms/invoices/send-email`, {
     data: {
       store: 'lekki', invoiceNumber,
-      customer: { name: customer, email: `rdy.${stamp}@twif.test`, phone: `0817${stamp}0` },
+      customer: { name: customer, email: noEmail ? '' : `rdy.${stamp}@twif.test`, phone: `0817${stamp}0` },
       items: [{ description: 'Ready test suit', quantity: 1, rate: 50000, amount: 50000 }],
       subtotal: 50000, balanceDue: 50000, paymentStatus: 'fully_paid', paymentMethod: 'transfer',
-      recipientEmail: `rdy.${stamp}@twif.test`, amountReceived: 50000,
+      recipientEmail: noEmail ? '' : `rdy.${stamp}@twif.test`, ...(noEmail ? { skipEmail: true } : {}), amountReceived: 50000,
       paymentEvidence: [{ name: 'receipt.png', type: 'image/png', size: 70, dataUrl: PNG }],
     },
   });

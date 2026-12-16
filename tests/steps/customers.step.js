@@ -265,3 +265,11 @@ Then('their profile should show them as an elite member', async function () {
   await row.getByRole('button', { name: /view profile/i }).click();
   await expect(this.page.locator('.os-page'), 'the profile gives no sign of the tag').toContainText(/elite/i);
 });
+
+Then('the notice should be inside the New Customer popup, in view', async function () {
+  const notice = this.page.getByTestId('create-customer-error');
+  await expect(notice).toBeVisible();
+  await expect(notice).toBeInViewport();
+  // Inside the popup's own form, not on the page behind it.
+  await expect(this.page.locator('form').filter({ has: notice })).toHaveCount(1);
+});

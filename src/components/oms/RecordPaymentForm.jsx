@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Camera, Image as ImageIcon, Check } from 'lucide-react';
 import { api } from '../../lib/api';
 import { compressedImageDataUrl } from '../../utils/image';
-import { todayIso } from '../../utils/oms';
+import { todayIso, money } from '../../utils/oms';
 
 const PAYMENT_METHODS = ['transfer', 'cash', 'card', 'pos', 'check'];
 const paymentMethodLabel = (method) => (method === 'pos' ? 'POS' : `${method.charAt(0).toUpperCase()}${method.slice(1)}`);
@@ -45,6 +45,14 @@ export default function RecordPaymentForm({ invoiceNumber, balance, defaultMetho
   const submit = async (event) => {
     event.preventDefault();
     setError('');
+    // Said in words, whatever the browser does with min and max: a negative or odd
+    // figure used to be refused (or silently ignored) with no notice on the form.
+    const typed = Number(amount);
+    if (amount === '' || !Number.isFinite(typed)) { setError('Enter the amount received as a number.'); return; }
+    if (typed < 0) { setError('A payment cannot be a negative amount.'); return; }
+    if (typed === 0) { setError('Enter an amount greater than zero.'); return; }
+    if (Math.round(typed * 100) !== typed * 100 && Math.abs(Math.round(typed * 100) - typed * 100) > 1e-6) { setError('Use at most two decimal places (kobo).'); return; }
+    if (Number.isFinite(Number(balance)) && typed > Number(balance) + 0.001) { setError(`That is more than the ${money.format(Number(balance))} still owing.`); return; }
     // A payment recorded with nothing behind it left Accounts nowhere to
     // check the figure against — the same reason evidence is required when
     // an invoice is first raised as paid or partially paid.
@@ -70,7 +78,7 @@ export default function RecordPaymentForm({ invoiceNumber, balance, defaultMetho
   };
 
   return (
-    <form onSubmit={submit} className="record-payment">
+    <form onSubmit={submit} className="record-payment" noValidate>
       <div>
         <label className="os-field">
           <span>Amount received</span>
@@ -78,7 +86,7 @@ export default function RecordPaymentForm({ invoiceNumber, balance, defaultMetho
             type="number"
             min="0"
             max={balance}
-            step="1"
+            step="0.01"
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
             placeholder={String(balance)}

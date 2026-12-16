@@ -98,7 +98,8 @@ export const dateInputValue = (value, fallback = todayIso()) => {
 // tailor's table from the moment the invoice was sent. Work is only in progress
 // once a tailor has started it.
 export const customerStatus = (status) => {
-  if (status === 'Ready' || status === 'Ready for Collection') return 'Ready for Collection';
+  // A collected order is at the last step: the customer has it.
+  if (status === 'Ready' || status === 'Ready for Collection' || status === 'Collected' || status === 'Completed') return 'Ready for Collection';
   if (status === 'In Progress') return 'In Progress';
   return 'Order Received';
 };
@@ -302,6 +303,7 @@ export const openDocumentTab = () => {
 // is how it was reported. Opening the document in a tab always shows something;
 // on a desktop the print dialog still follows automatically.
 export const presentInvoiceDocument = (html, invoiceNumber = 'invoice', tab = null) => {
+  refusePendingDocument(html);
   if (tab && !tab.closed) {
     tab.document.open();
     tab.document.write(html);
@@ -350,7 +352,20 @@ export const printInvoiceHtml = (html, invoiceNumber = 'invoice') => {
 //
 // The libraries are pulled in only when the button is used: together they are
 // about a megabyte, and most sessions never download an invoice.
+// The server draws this mark across any invoice whose discount an Owner or Admin
+// has not approved. Such a document can be looked at but not saved or printed.
+export const PENDING_APPROVAL_MARK = 'data-watermark="pending-approval"';
+export const PENDING_APPROVAL_MESSAGE = 'This invoice has a discount that is waiting for an Owner or Admin to approve it, so it cannot be downloaded or shared yet.';
+const refusePendingDocument = (html) => {
+  if (!String(html || '').includes(PENDING_APPROVAL_MARK)) return;
+  const error = new Error(PENDING_APPROVAL_MESSAGE);
+  // Callers read the message the way they read a server's refusal.
+  error.response = { data: { message: PENDING_APPROVAL_MESSAGE } };
+  throw error;
+};
+
 export const downloadInvoicePdf = async (html, invoiceNumber = 'invoice') => {
+  refusePendingDocument(html);
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
     import('html2canvas'),
     import('jspdf'),
@@ -716,6 +731,9 @@ export const productionJobFromInvoice = (invoice, customers = []) => {
     note: orderNote,
     productionNote: sheet.productionNote || '',
     fabricConfirmed: Boolean(sheet.fabricConfirmed),
+    fabricConfirmLog: Array.isArray(sheet.fabricConfirmLog) ? sheet.fabricConfirmLog : [],
+    collectionNotifiedAt: sheet.collectionNotifiedAt || null,
+    collectedAt: sheet.collectedAt || null,
     fabricAllocated: Boolean(sheet.fabricAllocated),
     fabricUsage: sheet.fabricUsage || '',
     fabricUnit: sheet.fabricUnit || '',

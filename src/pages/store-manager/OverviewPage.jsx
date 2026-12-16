@@ -164,6 +164,14 @@ export default function StoreManagerOverviewPage({ sentInvoices = [], production
                 <p>{jobs.map((job) => job.invoiceNumber).join(', ') || note}</p>
               </section>
             ))}
+            <section aria-label="Collection to-do">
+              <header><strong>To-do</strong><i><CheckCircle size={14} strokeWidth={1.8} /></i></header>
+              {readyJobs.length ? readyJobs.slice(0, 6).map((job) => (
+                <p key={job.invoiceNumber} style={{ cursor: 'pointer', margin: '4px 0' }} onClick={() => onNavigate?.('Orders', { invoice: job.invoiceNumber })}>
+                  <b>{job.invoiceNumber}</b> · {job.customer} — {job.collectionNotifiedAt ? 'customer told, waiting to collect' : 'tell the customer it is ready'}
+                </p>
+              )) : <p>Nothing waiting for collection.</p>}
+            </section>
             {readyWithoutDate ? <p className="store-overview-empty">{readyWithoutDate} ready order{readyWithoutDate === 1 ? ' has' : 's have'} no delivery date set.</p> : null}
           </div>
           <button type="button" onClick={() => onNavigate?.('Orders', { filter: 'Ready for Collection' })}>View all collections &nbsp;›</button>

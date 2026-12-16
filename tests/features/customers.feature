@@ -18,6 +18,7 @@ Feature: Customer records
     And I try to save a customer using an address already on file
     Then I should be told the address is taken
     And the refusal should read as an error, not a success
+    And the notice should be inside the New Customer popup, in view
 
   # Every new customer used to arrive with a 16" neck and a 42" chest already
   # filled in — measurements nobody had taken.

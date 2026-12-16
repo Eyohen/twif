@@ -50,3 +50,15 @@ Then('the post button should be disabled', async function () {
   const button = this.page.locator('.job-comments form button[type="submit"]');
   await expect(button).toBeDisabled();
 });
+
+Then(/^that comment should carry the (Owner|Administrator) badge and the management highlight$/, async function (badge) {
+  const mine = this.page.locator('.job-comments-list article').filter({ hasText: this.lastComment });
+  await expect(mine).toHaveClass(/is-management/);
+  await expect(mine.locator('.job-comment-badge')).toHaveText(badge);
+});
+
+Then('that comment should have no management badge', async function () {
+  const mine = this.page.locator('.job-comments-list article').filter({ hasText: this.lastComment });
+  await expect(mine).not.toHaveClass(/is-management/);
+  await expect(mine.locator('.job-comment-badge')).toHaveCount(0);
+});

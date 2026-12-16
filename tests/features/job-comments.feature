@@ -23,3 +23,22 @@ Feature: Comment threads on job sheets
     And I open the Production page
     When I open the first job
     Then the post button should be disabled
+
+  Scenario Outline: A comment from the <role> stands out from a colleague's
+    Given I am signed in as the <role>
+    And I open the Production page
+    When I open the first job
+    And I post the comment "Management note"
+    Then that comment should carry the <badge> badge and the management highlight
+
+    Examples:
+      | role          | badge         |
+      | Owner         | Owner         |
+      | Administrator | Administrator |
+
+  Scenario: The Production Manager's own comment has no management badge
+    Given I am signed in as the Production Manager
+    And I open the Production page
+    When I open the first job
+    And I post the comment "Plain note"
+    Then that comment should have no management badge

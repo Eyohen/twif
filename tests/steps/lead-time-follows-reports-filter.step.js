@@ -9,6 +9,8 @@ const rangeFor = (label) => {
   const day = (yy, mm, dd) => iso(new Date(yy, mm, dd, 12));
   if (label === 'Yesterday') return [day(y, m, d - 1), day(y, m, d - 1)];
   if (label === 'This Week') { const monday = d - ((now.getDay() + 6) % 7); return [day(y, m, monday), day(y, m, monday + 6)]; }
+  if (label === 'Last Week') { const monday = d - ((now.getDay() + 6) % 7) - 7; return [day(y, m, monday), day(y, m, monday + 6)]; }
+  if (label === 'Last Month') return [day(y, m - 1, 1), day(y, m, 0)];
   if (label === 'This Month') return [day(y, m, 1), day(y, m + 1, 0)];
   if (label === 'This Year') return [day(y, 0, 1), day(y, 11, 31)];
   return [day(y, m, d), day(y, m, d)];

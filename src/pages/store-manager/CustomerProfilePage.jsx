@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ArrowLeft, Edit2, Plus, User, Ruler, ShoppingBag, FileText, Clock, StickyNote, Save, X, MapPin, Phone, Star, ChevronRight, Tag } from 'lucide-react';
+import { ArrowLeft, Edit2, Link2, Plus, User, Ruler, ShoppingBag, FileText, Clock, StickyNote, Save, X, MapPin, Phone, Star, ChevronRight, Tag } from 'lucide-react';
 import { money, invoiceApprovalStatus, isEliteCustomer, customerTierLabel } from '../../utils/oms';
 import { MEASUREMENT_FIELDS } from './MeasurementsPage';
 import { Status } from '../../components/oms/Common';
@@ -30,6 +30,17 @@ export default function CustomerProfilePage({ customer, sentInvoices = [], onBac
   const [notesStatus, setNotesStatus] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
   const [activeTab, setActiveTab] = useState('Overview');
+  // One tap makes a new portal link; the old ones stop opening anything.
+  const [linkState, setLinkState] = useState({ busy: false, message: '', url: '', error: false });
+  const renewLink = async () => {
+    setLinkState({ busy: true, message: '', url: '', error: false });
+    try {
+      const response = await api.post(`/oms/customers/${customer.id}/regenerate-link`);
+      setLinkState({ busy: false, message: response.data?.message || 'A new link was made.', url: response.data?.data?.portalUrl || '', error: false });
+    } catch (error) {
+      setLinkState({ busy: false, message: error.response?.data?.message || 'A new link could not be made.', url: '', error: true });
+    }
+  };
 
   // Notes live on the customer profile, so they have to round-trip to the API —
   // keeping them in component state alone loses them on the next navigation.
@@ -95,7 +106,20 @@ export default function CustomerProfilePage({ customer, sentInvoices = [], onBac
           <ArrowLeft size={14} strokeWidth={2} />
           Back to Customers
         </button>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={renewLink}
+            disabled={linkState.busy || String(customer.id || '').startsWith('sent-')}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px',
+              border: '1px solid #ddd5c8', borderRadius: 8, fontSize: 13,
+              fontWeight: 600, background: '#fff', color: '#1a1611', cursor: 'pointer',
+            }}
+          >
+            <Link2 size={13} strokeWidth={1.8} />
+            {linkState.busy ? 'Renewing…' : 'Renew portal link'}
+          </button>
           <button
             type="button"
             onClick={onEdit}
@@ -127,6 +151,16 @@ export default function CustomerProfilePage({ customer, sentInvoices = [], onBac
           </button>
         </div>
       </div>
+
+      {linkState.message ? (
+        <div role="status" data-testid="portal-link-result" style={{ padding: '10px 14px', borderRadius: 8, fontSize: 13, border: `1px solid ${linkState.error ? '#f0c8b8' : '#cfe8d8'}`, background: linkState.error ? '#fff5f0' : '#f0faf4', color: linkState.error ? '#8a3520' : '#2a7d4f', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span>{linkState.message}</span>
+          {linkState.url ? <>
+            <code style={{ fontSize: 12, wordBreak: 'break-all' }}>{linkState.url}</code>
+            <button type="button" onClick={() => navigator.clipboard?.writeText(linkState.url)} style={{ border: '1px solid #cfe8d8', background: '#fff', borderRadius: 6, padding: '4px 10px', cursor: 'pointer', fontSize: 12 }}>Copy link</button>
+          </> : null}
+        </div>
+      ) : null}
 
       {/* Profile header card */}
       <div className="os-card">

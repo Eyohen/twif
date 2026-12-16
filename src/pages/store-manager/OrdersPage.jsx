@@ -42,7 +42,7 @@ const createdOn = (order) => {
   return shortDate(day);
 };
 
-export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, currentRole, role = 'store_manager', onInvoiceChanged, onInvoiceDeleted, onOrderSheetRemoved }) {
+export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, currentRole, role = 'store_manager', onInvoiceChanged, onInvoiceDeleted, onOrderSheetRemoved, onOrderSheetUpdated }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState(() => {
@@ -160,7 +160,7 @@ export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, 
   useEffect(() => { window.scrollTo(0, 0); }, []);
 
   if (selectedOrder) {
-    return <OrderDetailsPage order={selectedOrder} currentRole={currentRole} role={role} onDeleteSheet={role === 'owner' ? () => deleteSheet(selectedOrder) : undefined} onBack={() => { setSelectedOrder(null); window.scrollTo(0, 0); }} />;
+    return <OrderDetailsPage order={selectedOrder} currentRole={currentRole} role={role} onDeleteSheet={role === 'owner' ? () => deleteSheet(selectedOrder) : undefined} onSheetChanged={(invoiceNumber, sheet) => { onOrderSheetUpdated?.(invoiceNumber, sheet); setSelectedOrder((current) => (current ? { ...current, orderSheet: sheet, job: sheet } : current)); }} onBack={() => { setSelectedOrder(null); window.scrollTo(0, 0); }} />;
   }
 
   const kpis = [

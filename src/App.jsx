@@ -45,7 +45,7 @@ import {
   periodWindow, previousWindow, withinWindow, changeAgainst, changeLabel, LOG_PERIODS, paymentsRecordedIn, lineDiscountAmount, fabricEntryLabel, fabricRequirementOf,
   amountReceived, invoicePayable, formatMoment, CUSTOMER_TRACKING_STEPS,
   fitNoteFromOrderSheet, orderNoteFromOrderSheet,
-  openDocumentTab, presentInvoiceDocument, downloadInvoicePdf as saveInvoicePdf,
+  openDocumentTab, presentInvoiceDocument, downloadInvoicePdf as saveInvoicePdf, PENDING_APPROVAL_MARK,
   useStores,
   useDepartments,
   daysUntilDue, dueDateLabel, isFinishedStatus, isOrder, departmentReadiness,
@@ -60,6 +60,7 @@ import { compressedImageDataUrl } from './utils/image';
 import ClarificationImagePicker from './components/oms/ClarificationImagePicker';
 import { periodParams, periodFromParams } from './utils/periodNav';
 import ReportPeriodFilter, { reportRange } from './components/oms/ReportPeriodFilter';
+import DiscountApprovalPanel from './components/oms/DiscountApprovalPanel';
 import PeriodFilter, { ALL_TIME, DEFAULT_PERIODS, initialCustomRange } from './components/oms/PeriodFilter';
 import { TailorTargetBoard } from './components/oms/TailorTargets';
 import TailorTargetPage from './pages/production/TailorTargetPage';
@@ -915,6 +916,14 @@ function OwnerStoresPage({ sentInvoices = [] }) {
   const [saving, setSaving] = useState(false);
   const emptyForm = { name: '', location: '', manager: '', phone: '', email: '', status: 'active' };
   const [form, setForm] = useState(emptyForm);
+  // The store's manager is chosen from the active Store Managers on the staff list,
+  // not typed in, so the name on the store always belongs to a real account.
+  const [storeManagers, setStoreManagers] = useState([]);
+  useEffect(() => {
+    api.get('/oms/staff')
+      .then((response) => setStoreManagers((response.data?.data?.staffUsers || []).filter((person) => person.role === 'store_manager' && person.status === 'active')))
+      .catch(() => {});
+  }, []);
 
   const reload = () => {
     setLoading(true);
@@ -1210,7 +1219,6 @@ function OwnerStoresPage({ sentInvoices = [] }) {
             {[
               { label: 'Store Name', key: 'name', required: true, placeholder: 'e.g. Surulere Store' },
               { label: 'Location / Address', key: 'location', required: false, placeholder: 'e.g. Adeniran Ogunsanya St, Surulere, Lagos' },
-              { label: 'Manager Name', key: 'manager', required: false, placeholder: 'Assigned store manager' },
               { label: 'Phone Number', key: 'phone', required: false, placeholder: 'Store contact number' },
               { label: 'Email Address', key: 'email', required: false, placeholder: 'Store contact email' },
             ].map(({ label, key, required, placeholder }) => (
@@ -1219,6 +1227,15 @@ function OwnerStoresPage({ sentInvoices = [] }) {
                 <input required={required} value={form[key]} onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))} placeholder={placeholder} />
               </label>
             ))}
+            <label className="os-field">
+              <span>Store Manager</span>
+              <select value={form.manager || ''} onChange={e => setForm(f => ({ ...f, manager: e.target.value }))} aria-label="Store Manager">
+                <option value="">No manager assigned</option>
+                {storeManagers.map((person) => <option key={person.id} value={person.displayName}>{person.displayName}</option>)}
+                {form.manager && !storeManagers.some((person) => person.displayName === form.manager)
+                  ? <option value={form.manager}>{form.manager} (not an active Store Manager)</option> : null}
+              </select>
+            </label>
             <label className="os-field">
               <span>Status</span>
               <select value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value }))}>
@@ -1472,10 +1489,10 @@ function ProductionOverview({ productionJobs = [], onNavigate }) {
   return (
     <div className="stack production-overview">
       <section className="metrics-grid">
-        <Stat label="Active jobs" value={String(activeJobs.length)} detail={`${productionJobs.length} total job sheets`} />
-        <Stat label="Unassigned" value={String(unassignedJobs.length)} detail="Waiting for a tailor" tone={unassignedJobs.length ? 'alert' : undefined} />
-        <Stat label="Due in 7 days" value={String(dueSoon.length)} detail={`${overdueJobs.length} overdue`} tone={overdueJobs.length ? 'alert' : 'gold'} />
-        <Stat label="Ready" value={String(readyJobs.length)} detail="Awaiting collection or handoff" />
+        <Stat label="Active jobs" value={String(activeJobs.length)} detail={`${productionJobs.length} total job sheets`} onClick={() => onNavigate?.('Production')} />
+        <Stat label="Unassigned" value={String(unassignedJobs.length)} detail="Waiting for a tailor" tone={unassignedJobs.length ? 'alert' : undefined} onClick={() => onNavigate?.('Production', { filter: 'Order Sheet Confirmed' })} />
+        <Stat label="Due in 7 days" value={String(dueSoon.length)} detail={`${overdueJobs.length} overdue`} tone={overdueJobs.length ? 'alert' : 'gold'} onClick={() => onNavigate?.('Production')} />
+        <Stat label="Ready" value={String(readyJobs.length)} detail="Awaiting collection or handoff" onClick={() => onNavigate?.('Production', { filter: 'Ready' })} />
       </section>
 
       <section className="production-overview-grid">
@@ -1497,7 +1514,7 @@ function ProductionOverview({ productionJobs = [], onNavigate }) {
           <SectionHeader eyebrow="Action required" title="Unassigned Jobs" />
           <div className="production-summary-list">
             {unassignedJobs.length ? unassignedJobs.slice(0, 6).map((job) => (
-              <article key={job.id} className="prod-summary-card prod-summary-card--alert">
+              <article key={job.id} className="prod-summary-card prod-summary-card--alert" role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => onNavigate?.('Production', { invoice: job.invoiceNumber })} onKeyDown={(event) => { if (event.key === 'Enter') onNavigate?.('Production', { invoice: job.invoiceNumber }); }}>
                 <div className="prod-summary-card-head">
                   <div className="prod-summary-avatar">{job.customer.split(' ').map(p => p[0]).join('').slice(0, 2)}</div>
                   <div className="prod-summary-info">
@@ -1519,7 +1536,7 @@ function ProductionOverview({ productionJobs = [], onNavigate }) {
           <SectionHeader eyebrow="Materials" title="Fabric Confirmation Pending" />
           <div className="production-summary-list">
             {fabricPending.length ? fabricPending.slice(0, 6).map((job) => (
-              <article key={job.id} className="prod-summary-card prod-summary-card--warn">
+              <article key={job.id} className="prod-summary-card prod-summary-card--warn" role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => onNavigate?.('Production', { invoice: job.invoiceNumber })} onKeyDown={(event) => { if (event.key === 'Enter') onNavigate?.('Production', { invoice: job.invoiceNumber }); }}>
                 <div className="prod-summary-card-head">
                   <div className="prod-summary-avatar">{job.customer.split(' ').map(p => p[0]).join('').slice(0, 2)}</div>
                   <div className="prod-summary-info">
@@ -1542,7 +1559,7 @@ function ProductionOverview({ productionJobs = [], onNavigate }) {
         <SectionHeader eyebrow="Latest updates" title="Recent Production Activity" />
         <div className="inventory-recent-list">
           {[...productionJobs].sort((a, b) => new Date(b.updatedAt || b.assignedAt) - new Date(a.updatedAt || a.assignedAt)).slice(0, 6).map((job) => (
-            <article key={job.id} className="prod-activity-card">
+            <article key={job.id} className="prod-activity-card" role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => onNavigate?.('Production', { invoice: job.invoiceNumber })} onKeyDown={(event) => { if (event.key === 'Enter') onNavigate?.('Production', { invoice: job.invoiceNumber }); }}>
               <div className="prod-activity-card-head">
                 <div className="prod-summary-avatar prod-summary-avatar--sm">{job.customer.split(' ').map(p => p[0]).join('').slice(0, 2)}</div>
                 <div className="prod-summary-info">
@@ -2832,6 +2849,11 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
           <Status>{invoice.paymentStatus}</Status>
           <dl><div><dt>▣ &nbsp; Invoice Date</dt><dd>{formatMoment(invoice.invoiceDate || invoice.createdAt)}</dd></div><div><dt>▣ &nbsp; Delivery Date</dt><dd>{deliveryDate ? formatMoment(deliveryDate) : 'Not set'}</dd></div><div><dt>▱ &nbsp; Store</dt><dd>{invoice.store} Store</dd></div></dl>
         </section>
+        <DiscountApprovalPanel
+          invoice={invoice}
+          canDecide={['owner', 'admin'].includes(currentRole?.id)}
+          onChanged={(next) => { if (!next) return; onInvoiceChanged?.(next); setSelectedInvoice((current) => (current ? { ...current, ...next } : current)); }}
+        />
         {/* Payments and Notes & History were tabs that could be clicked and
             changed nothing — there was only ever one panel behind them. */}
         <div className="store-detail-grid">
@@ -3106,6 +3128,7 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
                   >
                     <td style={{ padding: '12px 14px', fontSize: 13 }}>
                       <span style={{ fontWeight: 800, color: '#0f0b06', fontSize: 13, letterSpacing: '0.01em' }}>{invoice.invoiceNumber}</span>
+                      {invoice.discountApproval && invoice.discountApproval.status !== 'Approved' ? <small data-testid="discount-pill" style={{ display: 'block', marginTop: 2, fontSize: 10, fontWeight: 700, color: invoice.discountApproval.status === 'Rejected' ? '#8a3520' : '#7a6030' }}>Discount {invoice.discountApproval.status === 'Rejected' ? 'rejected' : 'pending approval'}</small> : null}
                     </td>
                     <td style={{ padding: '12px 14px', fontSize: 13 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
@@ -3232,7 +3255,7 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8, gap: 8 }}>
                   <div>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: '#0f0b06', marginBottom: 2 }}>{invoice.invoiceNumber}</div>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: '#0f0b06', marginBottom: 2 }}>{invoice.invoiceNumber}{invoice.discountApproval && invoice.discountApproval.status !== 'Approved' ? <small style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: '#7a6030' }}>Discount {invoice.discountApproval.status === 'Rejected' ? 'rejected' : 'pending'}</small> : null}</div>
                     <div style={{ fontWeight: 700, fontSize: 14, color: '#3d352c' }}>{invoice.customer}</div>
                     <div style={{ fontSize: 12, color: '#8a7a6a' }}>{invoice.store} Store</div>
                   </div>
@@ -3538,14 +3561,20 @@ function InvoiceDocumentPreview({ html, invoiceNumber }) {
         <button type="button" onClick={() => setZoom(null)}>Fit Width</button>
         <span />
         {/* There were two icon buttons here that did exactly the same thing. */}
-        <button type="button" onClick={() => saveInvoicePdf(html, invoiceNumber)}>⇩ Download</button>
-        <button
-          type="button"
-          onClick={() => {
-            const tab = openDocumentTab();
-            presentInvoiceDocument(html, invoiceNumber, tab);
-          }}
-        >⎙ Print</button>
+        {html.includes(PENDING_APPROVAL_MARK) ? (
+          <span role="note" style={{ fontSize: 12, fontWeight: 600, color: '#8a3520' }}>Waiting for discount approval — cannot be downloaded or shared yet</span>
+        ) : (
+          <>
+            <button type="button" onClick={() => saveInvoicePdf(html, invoiceNumber)}>⇩ Download</button>
+            <button
+              type="button"
+              onClick={() => {
+                const tab = openDocumentTab();
+                presentInvoiceDocument(html, invoiceNumber, tab);
+              }}
+            >⎙ Print</button>
+          </>
+        )}
       </div>
       <div className="invoice-document-frame" ref={frameRef} style={{ height: INVOICE_PREVIEW_HEIGHT }}>
         <iframe
@@ -4001,7 +4030,7 @@ function NewInvoiceView({ currentRole, onInvoiceSent, prefillCustomer, onCancel 
       <section className="invoice-preview-title"><div><h2>{previewTab === 'invoice' ? 'Invoice Preview' : 'Email Preview'}</h2><p>This is how your {previewTab === 'invoice' ? 'invoice' : 'email'} will appear to the customer.</p></div><nav><button className={previewTab === 'invoice' ? 'active' : ''} onClick={() => setPreviewTab('invoice')}>Invoice Preview</button><button className={previewTab === 'email' ? 'active' : ''} onClick={() => setPreviewTab('email')}>Email Preview</button></nav></section>
       {previewTab === 'invoice' ? <InvoiceDocumentPreview html={previewHtml} invoiceNumber={form.invoiceNumber} /> : <section className="email-preview-layout"><main><dl><dt>From:</dt><dd>The Way It Fits &lt;info@twif.com&gt;</dd><dt>To:</dt><dd>{form.customerEmail}</dd><dt>Subject:</dt><dd>Your twif Invoice {form.invoiceNumber}</dd></dl><article><div className="email-logo">twif</div><h2>Your Invoice is Ready</h2><p>Hello {form.customerName.split(' ')[0] || 'Customer'},</p><p>Thank you for choosing The Way It Fits. Your invoice has been prepared and is attached below.</p><section>{[['Invoice Number', form.invoiceNumber], [outstanding > 0 ? 'Amount Due' : 'Paid In Full', money.format(outstanding > 0 ? outstanding : balanceDue)], ['Delivery Date', 'To be confirmed'], ['Status', paymentStatusLabels[form.paymentStatus]]].map(([label,value]) => <span key={label}><small>{label}</small><strong>{value}</strong></span>)}</section><div>{/* These two are part of the picture of the email, not controls on this screen — clicking them here did nothing. */}<span>Download Invoice PDF</span><span>Track Your Order</span></div><h3>Order Summary</h3>{items.filter((item) => item.description).map((item) => <p className="email-order-line" key={item.id}><span>{item.description} × {item.quantity}</span><strong>{money.format(item.amount)}</strong></p>)}<p className="email-balance"><span>{outstanding > 0 ? 'Balance Due' : 'Paid In Full'}</span><strong>{money.format(outstanding > 0 ? outstanding : balanceDue)}</strong></p></article></main><aside><h3>Email Details</h3><dl><dt>Recipient</dt><dd>{form.customerEmail}</dd><dt>Subject</dt><dd>Your twif Invoice {form.invoiceNumber}</dd><dt>Attachment</dt><dd>{form.invoiceNumber}.pdf</dd><dt>Tracking Link</dt><dd>✓ Will be included</dd><dt>Payment Evidence</dt><dd>{paymentEvidence?.name || 'Not required'}</dd></dl></aside></section>}
       {message ? <div className={`invoice-message${messageIsError ? ' invoice-message-error' : ''}`}>{message}</div> : null}
-      <footer><button type="button" onClick={() => setPreviewMode(false)}>Back</button><div><button disabled={previewLoading || !previewHtml} onClick={() => saveInvoicePdf(previewHtml, form.invoiceNumber)}>⇩ &nbsp; Download PDF</button><button onClick={() => setPreviewTab('email')}>✉ &nbsp; Preview Email</button><button className="primary-action" onClick={() => sendInvoice(false)} disabled={sending}>{sending ? 'Sending…' : '➤  Send Invoice'}</button></div></footer>
+      <footer><button type="button" onClick={() => setPreviewMode(false)}>Back</button><div><button disabled={previewLoading || !previewHtml || previewHtml.includes(PENDING_APPROVAL_MARK)} onClick={() => saveInvoicePdf(previewHtml, form.invoiceNumber)}>⇩ &nbsp; Download PDF</button><button onClick={() => setPreviewTab('email')}>✉ &nbsp; Preview Email</button><button className="primary-action" onClick={() => sendInvoice(false)} disabled={sending}>{sending ? 'Sending…' : '➤  Send Invoice'}</button></div></footer>
     </div>;
   }
 
@@ -6502,6 +6531,8 @@ function InventoryProductionView({ productionJobs = [], onNavigate }) {
 // the Production Manager has to do for jobs that have not had every garment's
 // fabric allocated yet; finished jobs have nothing left to allocate.
 const AWAITING_FABRIC = 'Awaiting Fabrics Allocation';
+// Not a tab of its own: what the In Progress figure counts, shown when it is clicked.
+const WITH_TAILORS = 'With tailors';
 const PRODUCTION_FILTERS = ['All', 'Order Sheet Confirmed', 'Assigned', 'In Progress', 'Ready', AWAITING_FABRIC];
 const awaitingFabricAllocation = (job) => {
   if (['Ready', 'Ready for Collection', 'Completed'].includes(job.status)) return false;
@@ -6565,7 +6596,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
   }, [requestedFilter, setSearchParams]);
 
   const filteredJobs = productionJobs.filter((job) => (
-    (statusFilter === 'All' ? true : statusFilter === AWAITING_FABRIC ? awaitingFabricAllocation(job) : job.status === statusFilter)
+    (statusFilter === 'All' ? true : statusFilter === AWAITING_FABRIC ? awaitingFabricAllocation(job) : statusFilter === WITH_TAILORS ? ['Assigned', 'In Progress'].includes(job.status) : job.status === statusFilter)
     && `${job.customer} ${job.invoiceNumber} ${job.item}`.toLowerCase().includes(query.toLowerCase())
   ));
   // Every job the company has ever raised, rendered in full — in both a
@@ -6602,6 +6633,16 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
     ['◇', 'Awaiting client fabric', productionJobs.filter((job) => job.fabric === 'Client supplied' && !job.fabricConfirmed).length, 'Not yet received', 'Warning'],
   ].filter((card) => card[2] > 0);
   const exceptionTotal = exceptionCards.reduce((total, card) => total + card[2], 0);
+  const [showExceptions, setShowExceptions] = useState(false);
+  const boardListRef = useRef(null);
+  // Each figure on the board opens the jobs it counts: the first three filter the
+  // list below, Exceptions lists what is stuck and why.
+  const openBoardFilter = (filter) => {
+    setShowExceptions(false);
+    setStatusFilter(filter);
+    setPage(1);
+    setTimeout(() => boardListRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 0);
+  };
 
   useEffect(() => {
     api.get('/oms/fabrics')
@@ -7068,21 +7109,46 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
       {/* KPI Stats Row */}
       <div className="os-kpi-row" style={{ gap: 12 }}>
         {[
-          { icon: <ClipboardList size={18} strokeWidth={1.5} />, label: 'Ready to Assign', value: readyToAssign, detail: 'Awaiting tailor', color: '#c97b08', bg: '#fffbf0' },
-          { icon: <Scissors size={18} strokeWidth={1.5} />, label: 'In Progress', value: inProgress, detail: 'Currently with tailors', color: '#4a6fa5', bg: '#f0f4ff' },
-          { icon: <CheckCircle size={18} strokeWidth={1.5} />, label: 'Ready for Collection', value: readyForCollection, detail: 'Awaiting store pickup', color: '#2a7d4f', bg: '#f0faf4' },
-          { icon: <AlertCircle size={18} strokeWidth={1.5} />, label: 'Exceptions', value: exceptionTotal, detail: 'Need attention', color: '#8a3520', bg: '#fff5f0' },
-        ].map(({ icon, label, value, detail, color, bg }) => (
-          <div key={label} style={{ background: '#fff', border: '1px solid #eee5da', borderRadius: 12, padding: '16px 18px', display: 'flex', alignItems: 'center', gap: 14 }}>
+          { icon: <ClipboardList size={18} strokeWidth={1.5} />, label: 'Ready to Assign', value: readyToAssign, detail: 'Awaiting tailor', color: '#c97b08', bg: '#fffbf0', open: () => openBoardFilter('Order Sheet Confirmed') },
+          { icon: <Scissors size={18} strokeWidth={1.5} />, label: 'In Progress', value: inProgress, detail: 'Currently with tailors', color: '#4a6fa5', bg: '#f0f4ff', open: () => openBoardFilter(WITH_TAILORS) },
+          { icon: <CheckCircle size={18} strokeWidth={1.5} />, label: 'Ready for Collection', value: readyForCollection, detail: 'Awaiting store pickup', color: '#2a7d4f', bg: '#f0faf4', open: () => openBoardFilter('Ready') },
+          { icon: <AlertCircle size={18} strokeWidth={1.5} />, label: 'Exceptions', value: exceptionTotal, detail: 'Need attention', color: '#8a3520', bg: '#fff5f0', open: () => setShowExceptions((shown) => !shown) },
+        ].map(({ icon, label, value, detail, color, bg, open }) => (
+          <button key={label} type="button" className="os-kpi-link" aria-label={`${label}: ${value}. Open`} onClick={open} style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit', background: '#fff', border: '1px solid #eee5da', borderRadius: 12, padding: '16px 18px', display: 'flex', alignItems: 'center', gap: 14 }}>
             <div style={{ width: 40, height: 40, borderRadius: 10, background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center', color, flexShrink: 0 }}>{icon}</div>
             <div>
               <div style={{ fontSize: 22, fontWeight: 800, color: '#1a1611', lineHeight: 1 }}>{value}</div>
               <div style={{ fontSize: 12, fontWeight: 700, color: '#5a4e42', marginTop: 2 }}>{label}</div>
               <div style={{ fontSize: 11, color: '#8a7a6a' }}>{detail}</div>
             </div>
-          </div>
+          </button>
         ))}
       </div>
+
+      {showExceptions ? (
+        <div className="os-card" role="region" aria-label="Exceptions" style={{ borderColor: '#f0c8b8' }}>
+          <div className="os-card-head" style={{ background: '#fff7f3' }}>
+            <AlertCircle size={16} strokeWidth={1.5} style={{ color: '#8a3520' }} />
+            <div><strong>Exceptions</strong><p>{exceptionTotal ? 'Orders that need attention, and why' : 'Nothing needs attention right now'}</p></div>
+          </div>
+          <div className="os-card-body" style={{ gap: 10 }}>
+            {[
+              ...Object.entries(blockedByReason).map(([reason, jobs]) => [reason, jobs]),
+              ['Fabric not confirmed', productionJobs.filter((job) => job.fabric && !job.fabricConfirmed && job.fabric !== 'Client supplied')],
+              ['Awaiting client fabric', productionJobs.filter((job) => job.fabric === 'Client supplied' && !job.fabricConfirmed)],
+            ].filter(([, jobs]) => jobs.length).map(([reason, jobs]) => (
+              <div key={reason}>
+                <strong style={{ fontSize: 12 }}>{reason} ({jobs.length})</strong>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                  {jobs.map((job) => (
+                    <button key={job.invoiceNumber} type="button" className="btn-ghost" onClick={() => setJobModal(job)} style={{ fontSize: 12 }}>{job.invoiceNumber} · {job.customer}</button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {/* The same queue the Production Manager has on their overview, so the
           Owner and Admin can watch the urgent jobs without that account.
@@ -7093,7 +7159,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
 
       {/* Columns come from .os-layout so the sidebar can stack on a phone; an
           inline grid-template-columns here left the job list 86px wide. */}
-      <div className="os-layout os-layout-board">
+      <div className="os-layout os-layout-board" ref={boardListRef}>
         {/* Main: Active Jobs */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Held jobs. The Exceptions figure used to be a count with nothing
@@ -7428,6 +7494,16 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                   </div>
                 ))}
               </div>
+              {Array.isArray(jobModal.fabricConfirmLog) && jobModal.fabricConfirmLog.length ? (
+                <div data-testid="fabric-confirm-log" style={{ padding: '10px 12px', background: '#faf7f3', borderRadius: 8, border: '1px solid #eee5da' }}>
+                  <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#8a7a6a', fontWeight: 700, marginBottom: 6 }}>Fabric confirmation log</div>
+                  {jobModal.fabricConfirmLog.map((entry, index) => (
+                    <div key={`${entry.at}-${index}`} style={{ fontSize: 12, color: '#1a1611' }}>
+                      {entry.action} · {entry.by} ({String(entry.role || '').replace(/_/g, ' ')}) · {formatMoment(entry.at)}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
 
               {/* An invoice can cover several garments; list them all so nothing
                   beyond the first item is missed on the floor. */}
@@ -7719,7 +7795,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
               <JobCommentThread
                 invoiceNumber={jobModal.invoiceNumber}
                 currentRole={currentRole}
-                role="production_manager"
+                role={currentRole?.id || 'production_manager'}
                 compact
               />
 
@@ -9432,6 +9508,9 @@ const notificationDestination = (item, role) => {
       return { view: role === 'store_manager' ? 'Orders' : 'Production', params: invoiceParams };
     case 'tailor_assigned':
       return { view: role === 'tailor' ? 'My Tasks' : 'Production', params: invoiceParams };
+    case 'ready_for_collection':
+    case 'order_collected':
+      return { view: role === 'store_manager' ? 'Orders' : 'Production', params: invoiceParams };
     case 'order_ready':
     case 'department_ready':
       return { view: role === 'store_manager' ? 'Orders' : 'Production', params: invoiceParams };
@@ -9453,6 +9532,10 @@ const notificationDestination = (item, role) => {
       return { view: 'Inventory', params: fabricId ? { item: fabricId } : undefined };
     case 'fabric_allocated':
       return { view: role === 'inventory_manager' ? 'Overview' : 'Inventory', params: invoiceNumber ? { allocation: invoiceNumber } : undefined };
+    case 'staff_account_created':
+    case 'staff_account_status':
+    case 'staff_account_changed':
+      return { view: 'User Management' };
     case 'customer_updated':
     case 'customer_archived':
       return { view: 'Customers', params: item?.metadata?.customerId ? { customer: item.metadata.customerId } : undefined };
@@ -9926,10 +10009,6 @@ function CustomerPortalPage({ token, sentInvoices = [] }) {
   const currentOrder = profile.invoices?.[0] || null;
   const measurements = profile.measurements || {};
   const details = profile.customerDetails || {};
-  const purchaseGoal = 12;
-  const spendGoal = 3000000;
-  const spendProgress = Math.min(100, Math.round((toNumber(profile.totalSpend) / spendGoal) * 100));
-  const purchaseProgress = Math.min(100, Math.round((toNumber(profile.totalOrders) / purchaseGoal) * 100));
   const savedStyles = (profile.invoices || []).flatMap((invoice) => invoice.styleImages || []).slice(0, 3);
 
   return (
@@ -9945,10 +10024,64 @@ function CustomerPortalPage({ token, sentInvoices = [] }) {
             <section className="client-portal-triple" id="order-history"><article><header><h2>Order History</h2></header>{profile.invoices.slice(0,4).map((invoice)=><div className="client-list-row" key={invoice.invoiceNumber}><span><small>{invoice.invoiceNumber}</small><strong>{invoice.items.map((item)=>item.description).join(', ')}</strong><small>{(() => { const qty = invoice.items.reduce((sum,item)=>sum+toNumber(item.quantity),0); return <>{qty} {qty === 1 ? 'piece' : 'pieces'}</>; })()} &nbsp; • &nbsp; {invoice.store} Store</small></span><Status>{invoice.orderStatus}</Status></div>)}</article><article><header><h2>Invoices</h2></header>{profile.invoices.slice(0,4).map((invoice)=><div className="client-list-row" key={invoice.invoiceNumber}><span><small>{invoice.invoiceNumber}</small><strong>{money.format(invoice.total)}</strong><small>{invoice.paymentStatus}</small></span><time>{new Date(invoice.invoiceDate).toLocaleDateString('en-GB')}</time></div>)}</article><article><header><h2>Measurements</h2></header><div className="client-measure-card"><i>⌁</i><strong>Your measurements</strong><p>{Object.keys(measurements).filter((key)=>key!=='profile').length ? 'We have your latest measurements saved.' : 'Measurements have not been saved yet.'}</p></div></article></section>
             <section className="client-portal-bottom"><article id="contact-details"><header><h2>Contact Details</h2></header><p>⌕ &nbsp; {profile.phone || 'Not provided'}</p><p>✉ &nbsp; {profile.email}</p><p>⌖ &nbsp; {details.address || 'Address not provided'}</p></article><article id="saved-styles"><header><h2>Saved Styles</h2></header><div className="client-saved-styles">{savedStyles.length ? savedStyles.map((image,index)=><img src={image.url || image.dataUrl || image} alt={`Saved style ${index+1}`} key={image.url || image.dataUrl || index}/>) : <p>Your saved style references will appear here.</p>}</div></article><article><header><h2>Address Book</h2></header><p><strong>⌖ &nbsp; Home</strong><br/>{details.address || 'No saved address'}</p><p><strong>⌖ &nbsp; Preferred Store</strong><br/>{details.preferredStore || currentOrder?.store ? `${details.preferredStore || currentOrder.store} Store` : 'Not assigned'}</p></article></section>
           </main>
-          <aside className="client-membership" id="membership"><header>♕ &nbsp; Your membership — Regular</header><p>Here’s where you stand this year:</p><label>Spend <strong>{money.format(profile.totalSpend)} of {money.format(spendGoal)}</strong><span><i style={{width:`${spendProgress}%`}}/></span><b>{spendProgress}%</b></label><label>Purchases <strong>{profile.totalOrders} of {purchaseGoal}</strong><span><i style={{width:`${purchaseProgress}%`}}/></span><b>{purchaseProgress}%</b></label><p>You need both <strong>{money.format(Math.max(0,spendGoal-profile.totalSpend))}</strong> more in spend and <strong>{Math.max(0,purchaseGoal-profile.totalOrders)} more purchases</strong> to qualify for Elite membership.</p></aside>
+          <ClientMembership membership={profile.membership} />
         </div>
       </section>
     </main>
+  );
+}
+
+// The customer's membership on their own page. A member who is not yet Elite sees
+// how far each of the three Elite criteria has come (spend and purchases over the last
+// 12 months, and time as a customer), and what is still needed. Elite members see that
+// they are Elite and no tracker. A customer who already meets all three but has not been
+// upgraded is told it is being confirmed.
+const ELITE_BENEFITS_URL = import.meta.env.VITE_ELITE_BENEFITS_URL || 'https://thewayitfits.com';
+function ClientMembership({ membership }) {
+  if (!membership) return null;
+  const { tier, isElite, goals, progress, memberSince, qualifies } = membership;
+  const percent = (value, goal) => (goal > 0 ? Math.min(100, Math.floor((toNumber(value) / goal) * 100)) : 100);
+  const since = memberSince ? new Date(memberSince).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : '';
+  const header = <header>♕ &nbsp; Your membership — {tier}</header>;
+  if (isElite) {
+    return (
+      <aside className="client-membership" id="membership" data-testid="membership-elite">
+        {header}
+        <p>You are an Elite Member{membership.discountPercent ? `, with ${membership.discountPercent}% off every invoice` : ''}.</p>
+        {since ? <p>Member since {since}.</p> : null}
+        <p><a href={ELITE_BENEFITS_URL} target="_blank" rel="noreferrer">See Elite benefits on our website ›</a></p>
+      </aside>
+    );
+  }
+  if (qualifies) {
+    return (
+      <aside className="client-membership" id="membership" data-testid="membership-qualified">
+        {header}
+        <p>You&rsquo;ve qualified. Your Elite status is being confirmed.</p>
+        {since ? <p>Member since {since}.</p> : null}
+        <p><a href={ELITE_BENEFITS_URL} target="_blank" rel="noreferrer">See Elite benefits on our website ›</a></p>
+      </aside>
+    );
+  }
+  const spendLeft = Math.max(0, goals.spend - progress.spend);
+  const ordersLeft = Math.max(0, goals.orders - progress.orders);
+  const monthsLeft = Math.max(0, goals.months - progress.months);
+  const needs = [
+    spendLeft > 0 ? <span key="s"><strong>{money.format(spendLeft)}</strong> more spend</span> : null,
+    ordersLeft > 0 ? <span key="o"><strong>{ordersLeft}</strong> more {ordersLeft === 1 ? 'purchase' : 'purchases'}</span> : null,
+    monthsLeft > 0 ? <span key="m"><strong>{monthsLeft}</strong> more {monthsLeft === 1 ? 'month' : 'months'} as a customer</span> : null,
+  ].filter(Boolean);
+  return (
+    <aside className="client-membership" id="membership" data-testid="membership-tracker">
+      {header}
+      <p>Here&rsquo;s where you stand over the last 12 months:</p>
+      <label>Spend <strong>{money.format(progress.spend)} of {money.format(goals.spend)}</strong><span><i style={{ width: `${percent(progress.spend, goals.spend)}%` }} /></span><b>{percent(progress.spend, goals.spend)}%</b></label>
+      <label>Purchases <strong>{progress.orders} of {goals.orders}</strong><span><i style={{ width: `${percent(progress.orders, goals.orders)}%` }} /></span><b>{percent(progress.orders, goals.orders)}%</b></label>
+      <label>Relationship <strong>{progress.months} of {goals.months} months</strong><span><i style={{ width: `${percent(progress.months, goals.months)}%` }} /></span><b>{percent(progress.months, goals.months)}%</b></label>
+      <p>To qualify for Elite membership you need all three: {needs.map((item, index) => <span key={index}>{index ? (index === needs.length - 1 ? ' and ' : ', ') : ''}{item}</span>)}.</p>
+      {since ? <p>Member since {since}.</p> : null}
+      <p><a href={ELITE_BENEFITS_URL} target="_blank" rel="noreferrer">See Elite benefits on our website ›</a></p>
+    </aside>
   );
 }
 
@@ -9993,7 +10126,7 @@ function renderView(activeView, role, viewProps = {}) {
     }
     return <OrdersView sentInvoices={viewProps.sentInvoices} />;
   }
-  if (activeView === 'Orders') return ['store_manager', 'owner', 'admin'].includes(role) ? <StoreManagerOrdersPage sentInvoices={viewProps.sentInvoices} onNavigate={viewProps.onNavigate} currentRole={viewProps.currentRole} role={role} onInvoiceChanged={viewProps.onInvoiceUpdated} onInvoiceDeleted={viewProps.onInvoiceDeleted} onOrderSheetRemoved={viewProps.onOrderSheetArchived} /> : <OrdersView sentInvoices={viewProps.sentInvoices} />;
+  if (activeView === 'Orders') return ['store_manager', 'owner', 'admin'].includes(role) ? <StoreManagerOrdersPage sentInvoices={viewProps.sentInvoices} onNavigate={viewProps.onNavigate} currentRole={viewProps.currentRole} role={role} onInvoiceChanged={viewProps.onInvoiceUpdated} onInvoiceDeleted={viewProps.onInvoiceDeleted} onOrderSheetRemoved={viewProps.onOrderSheetArchived} onOrderSheetUpdated={viewProps.onOrderSheetUpdated} /> : <OrdersView sentInvoices={viewProps.sentInvoices} />;
   if (activeView === 'Customers') return role === 'store_manager' || role === 'owner' || role === 'admin' ? <StoreManagerCustomersPage sentInvoices={viewProps.sentInvoices} onNavigate={viewProps.onNavigate} currentRole={viewProps.currentRole} /> : <CustomersView />;
   if (activeView === 'New Invoice') return <NewInvoiceView currentRole={viewProps.currentRole} onInvoiceSent={viewProps.onInvoiceSent} />;
   if (activeView === 'Order Sheet') {
@@ -10480,6 +10613,17 @@ function App() {
     setSignOutReason(reason);
     navigate('/login', { replace: true });
   };
+
+  // The server refuses every request from a deactivated account. The API layer
+  // reports it, and the session ends here so they land on the login screen with
+  // the reason instead of staying in a screen where nothing works.
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    const onDeactivated = () => handleLogout('Your account has been deactivated. Please contact an Owner or Admin.');
+    window.addEventListener('twif:account-deactivated', onDeactivated);
+    return () => window.removeEventListener('twif:account-deactivated', onDeactivated);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedIn]);
 
   // Idle timeout. Activity refreshes the stamp; a minute-by-minute check ends
   // the session once 8 hours have passed with none. The visibility check

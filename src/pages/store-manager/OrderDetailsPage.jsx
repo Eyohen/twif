@@ -5,6 +5,8 @@ import { api } from '../../lib/api';
 import { money, formatMoment, amountReceived, invoicePayable, invoiceDocumentPayload, downloadInvoicePdf, daysUntilDue, dueDateLabel, productionApprovalException } from '../../utils/oms';
 import { Status } from '../../components/oms/Common';
 import JobCommentThread from '../../components/oms/JobCommentThread';
+import CollectionActions from '../../components/oms/CollectionActions';
+import DiscountApprovalPanel from '../../components/oms/DiscountApprovalPanel';
 
 const label = { fontSize: 11, fontWeight: 700, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.06em' };
 const outlineButton = {
@@ -13,7 +15,7 @@ const outlineButton = {
   fontWeight: 600, background: '#fff', color: '#1a1611', cursor: 'pointer', fontFamily: 'inherit',
 };
 
-export default function OrderDetailsPage({ order, onBack, currentRole, role = 'store_manager', onDeleteSheet }) {
+export default function OrderDetailsPage({ order, onBack, currentRole, role = 'store_manager', onDeleteSheet, onSheetChanged }) {
   const [notice, setNotice] = useState('');
   useEffect(() => { window.scrollTo(0, 0); }, []);
 
@@ -21,7 +23,7 @@ export default function OrderDetailsPage({ order, onBack, currentRole, role = 's
   const approvalException = productionApprovalException(job);
   const status = order.approval === 'Pending Accounts'
     ? 'Pending Accounts'
-    : job.status === 'Ready' ? 'Ready for Collection' : job.status || order.orderStatus || 'Awaiting Production';
+    : job.status === 'Ready' ? 'Ready for Collection' : job.status === 'Completed' && job.collectedAt ? 'Collected' : job.status || order.orderStatus || 'Awaiting Production';
 
   const payable = invoicePayable(order);
   // A part payment's amount is not recorded anywhere in the system.
@@ -68,7 +70,7 @@ export default function OrderDetailsPage({ order, onBack, currentRole, role = 's
     ['Invoice Sent', order.createdBy ? `Raised by ${order.createdBy}` : `${order.store || 'Store'} store`, formatMoment(order.createdAt), 'done'],
     ['Accounts Review', approved ? 'Approved by Accounts' : 'Waiting for Accounts', approved ? '—' : '', approved ? 'done' : 'current'],
     ['In Production', inProduction ? `With ${job.tailor || 'a tailor'}` : 'Not started', '', inProduction ? 'current' : ready ? 'done' : 'pending'],
-    ['Ready for Collection', ready ? 'Ready for the customer' : 'Awaiting production', '', ready ? 'done' : 'pending'],
+    ['Ready for Collection', job.collectedAt ? `Collected ${formatMoment(job.collectedAt)}` : ready ? 'Ready for the customer' : 'Awaiting production', '', ready ? 'done' : 'pending'],
   ];
 
   const saveInvoicePdf = async () => {
@@ -123,6 +125,10 @@ export default function OrderDetailsPage({ order, onBack, currentRole, role = 's
           <AlertCircle size={15} /> {notice}
         </div>
       )}
+
+      <DiscountApprovalPanel invoice={order} canDecide={false} />
+
+      <CollectionActions invoiceNumber={order.invoiceNumber} sheet={job} canAct={role === 'store_manager'} onChanged={(next) => onSheetChanged?.(order.invoiceNumber, next)} />
 
       {/* Order header card */}
       <div className="os-card">

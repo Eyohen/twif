@@ -1,10 +1,10 @@
 Feature: The Accountant's Overview follows a date filter
-  The same Yesterday, Today, This Week, This Month, This Year, Custom filter, opening
+  The same Yesterday, Today, This Week, Last Week, This Month, Last Month, This Year, Custom filter, opening
   on Today, drives the banners, the payment overview and the review queues.
 
   Scenario: The Overview filter is in order and opens on Today
     Given I am signed in as the Accountant
-    Then the Overview period options should be Yesterday, Today, This Week, This Month, This Year, Custom in that order
+    Then the Overview period options should be Yesterday, Today, This Week, Last Week, This Month, Last Month, This Year, Custom in that order
     And Today should be the chosen Overview period
 
   Scenario Outline: The Overview banners match the Reports for <period>

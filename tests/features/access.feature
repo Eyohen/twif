@@ -97,3 +97,11 @@ Feature: Who may reach the shop's records
       When the Owner edits both names from the staff profile
       Then the profile should show both edited names independently
       And a fresh staff list should retain both names independently
+
+  Scenario: A deactivated member of staff who is using the app is signed out
+    Given a member of staff is signed in
+    And they have the app open
+    When the Owner deactivates their account
+    And they open another page in the app
+    Then they should be back on the login page with a notice that the account was deactivated
+    And their old session should be refused by the API

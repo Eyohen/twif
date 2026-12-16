@@ -62,6 +62,17 @@ api.interceptors.response.use(
     const originalRequest = error.config;
     const currentToken = getStoredAccessToken();
 
+    // A deactivated account is refused on every request. Say so to the app, which
+    // signs the person out, instead of leaving them in a screen where nothing works.
+    if (
+      error.response?.status === 403
+      && currentToken
+      && /no longer active/i.test(String(error.response?.data?.message || ''))
+      && !/\/auth\/(login|sign-?in)/i.test(String(originalRequest?.url || ''))
+    ) {
+      window.dispatchEvent(new CustomEvent('twif:account-deactivated'));
+    }
+
     if (!error.response || originalRequest?._retry) {
       return Promise.reject(error);
     }

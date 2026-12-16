@@ -79,10 +79,14 @@ export default function JobCommentThread({ invoiceNumber, currentRole, role, com
           <p className="job-comments-empty">Loading…</p>
         ) : comments.length ? (
           comments.map((comment) => (
-            <article key={comment.id} className={comment.authorRole === role ? 'is-mine' : ''}>
+            <article key={comment.id} className={`${comment.authorRole === role ? 'is-mine' : ''}${['owner', 'admin'].includes(comment.authorRole) ? ' is-management' : ''}`.trim()} data-author-role={comment.authorRole}>
               <header>
                 <strong>{comment.authorName}</strong>
-                <small>{ROLE_LABELS[comment.authorRole] || comment.authorRole}</small>
+                {/* Owner and Admin comments carry a badge and a colour, so Production and
+                    the Store Manager can tell management's word from a colleague's. */}
+                {['owner', 'admin'].includes(comment.authorRole)
+                  ? <small className="job-comment-badge">{ROLE_LABELS[comment.authorRole]}</small>
+                  : <small>{ROLE_LABELS[comment.authorRole] || comment.authorRole}</small>}
                 <time>{formatMoment(comment.createdAt)}</time>
               </header>
               <p>{comment.body}</p>

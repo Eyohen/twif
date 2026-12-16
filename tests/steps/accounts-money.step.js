@@ -67,7 +67,7 @@ const recordPaymentThroughApi = async (world, amount) => {
 };
 
 // Recorded the way Accounts would: on the payment's own page, behind View.
-When('the Accountant records {int} received on it', async function (amount) {
+When('the Accountant records {float} received on it', async function (amount) {
   if (!this.onPaymentsPage) {
     await this.signInAs('Accountant');
     await this.page.goto(this.rolePath('Payments'));
@@ -105,7 +105,7 @@ When('the Tailor tries to record {int} received on it', async function (amount) 
   await client.dispose();
 });
 
-Then('the invoice should be part paid with {int} recorded', async function (amount) {
+Then('the invoice should be part paid with {float} recorded', async function (amount) {
   const invoice = await readInvoice(this);
   expect(invoice?.paymentStatus, 'the status did not follow the money').toBe('Partial Paid');
   expect(Number(invoice?.paid)).toBe(amount);
@@ -273,4 +273,22 @@ Then('the invoice document should show {int} as paid', function (amount) {
 Then('the invoice document should say {int} is due', function (amount) {
   const dueBlocks = this.invoiceHtml.match(/Balance Due[\s\S]{0,240}?<\/(strong|div)>/gi) || [];
   expect(dueBlocks.some((block) => block.includes(naira(amount))), `no balance of ${naira(amount)} on the document`).toBe(true);
+});
+
+When('the Accountant tries to record the amount {string} on the payment form', async function (amount) {
+  await this.signInAs('Accountant');
+  await this.page.goto(this.rolePath('Payments'));
+  await this.page.getByPlaceholder(/search/i).first().fill(this.invoiceNumber);
+  await this.page.getByRole('button', { name: /^view$/i }).first().click();
+  const form = this.page.locator('form.record-payment');
+  await expect(form).toBeVisible({ timeout: 15000 });
+  await form.locator('input[type="number"]').fill(amount);
+  await form.locator('.evidence-picker label').filter({ hasText: 'Choose a file' })
+    .locator('input[type="file"]').setInputFiles(evidenceFile());
+  await expect(form.getByAltText('Payment evidence preview')).toBeVisible({ timeout: 10000 });
+  await form.getByRole('button', { name: /record payment/i }).click();
+});
+
+Then('the payment form should say {string}', async function (notice) {
+  await expect(this.page.locator('form.record-payment .record-payment-error')).toContainText(notice, { timeout: 10000 });
 });

@@ -43,6 +43,9 @@ export default function StoreManagerCustomersPage({ sentInvoices = [], onNavigat
   const [message, setMessage] = useState('');
   const [messageIsError, setMessageIsError] = useState(false);
   const [creating, setCreating] = useState(false);
+  // Said inside the New Customer popup: a notice painted on the page behind it
+  // (a duplicate phone or email, say) was partly covered by the popup itself.
+  const [createError, setCreateError] = useState('');
   const [createForm, setCreateForm] = useState({ fullName: '', phone: '', email: '', category: 'New' });
   const [activeKpiDot, setActiveKpiDot] = useState(0);
   const [archiving, setArchiving] = useState(null);
@@ -89,7 +92,7 @@ export default function StoreManagerCustomersPage({ sentInvoices = [], onNavigat
   }, []);
 
   const createCustomer = async (event) => {
-    event.preventDefault(); setMessage('');
+    event.preventDefault(); setMessage(''); setCreateError('');
     try {
       const response = await api.post('/oms/customers', createForm);
       const saved = response.data?.data?.customer;
@@ -97,7 +100,7 @@ export default function StoreManagerCustomersPage({ sentInvoices = [], onNavigat
       setCreateForm({ fullName: '', phone: '', email: '', category: 'New' });
       setCreating(false);
       showSuccess(`${saved?.fullName || 'Customer'} was created.`);
-    } catch (error) { showError(error.response?.data?.message || 'Unable to create customer.'); }
+    } catch (error) { setCreateError(error.response?.data?.message || 'Unable to create customer.'); }
   };
 
   const archiveCustomer = async (customer) => {
@@ -233,7 +236,7 @@ export default function StoreManagerCustomersPage({ sentInvoices = [], onNavigat
           type="button"
           className="os-release-btn"
           style={{ width: 'auto', padding: '10px 20px', fontSize: 14 }}
-          onClick={() => setCreating(true)}
+          onClick={() => { setCreateError(''); setCreating(true); }}
         >
           <Plus size={15} strokeWidth={2} />
           New Customer
@@ -578,6 +581,9 @@ export default function StoreManagerCustomersPage({ sentInvoices = [], onNavigat
                 </select>
               </label>
             </div>
+            {createError ? (
+              <div role="alert" data-testid="create-customer-error" style={{ padding: '10px 12px', background: '#fff5f0', border: '1px solid #f0c8b8', borderRadius: 8, color: '#8a3520', fontSize: 13 }}>{createError}</div>
+            ) : null}
             <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
               <button
                 type="button"
