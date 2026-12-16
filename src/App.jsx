@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { LayoutDashboard, Package, Users, FileText, CreditCard, Factory, Boxes, Bell, BarChart2, Settings as Settings2, ClipboardList, CheckSquare, Calendar, Users2, UserCog, Building2, Star, Download, LoaderCircle, TrendingUp, TrendingDown, ArrowRight, PieChart, AlertTriangle, AlertCircle, CheckCircle, Clock, DollarSign, BarChart, Activity, Filter, RefreshCw, MessageCircle, MapPin, Phone, Edit2, Trash2, Plus, Store, ShoppingCart, MoreHorizontal, Search, Eye, ArrowLeft, ChevronRight, Tag, Scissors, Ruler, Award, Camera, Image, Layers, ListChecks, Save } from 'lucide-react';
 import { api, getStoredAccessToken, setStoredAccessToken } from './lib/api';
@@ -1386,6 +1386,26 @@ function TailorOverview({ currentRole, productionJobs = [], onUpdateJob }) {
   );
 }
 
+// Whether the order and job lists have arrived. The pages used to treat a list
+// still on its way, or one that failed to come, as an empty one — the Production
+// Manager saw "No active production jobs" and blank tables until they moved
+// pages and back. They now say Loading, or offer to try again.
+const ListsStatusContext = createContext({ status: 'ready', retry: () => {} });
+
+function ListsEmpty({ children, className = 'invoice-preview-empty' }) {
+  const { status, retry } = useContext(ListsStatusContext);
+  if (status === 'loading') return <div className={className} role="status">Loading…</div>;
+  if (status === 'failed') {
+    return (
+      <div className={className} role="alert">
+        These records could not be loaded.{' '}
+        <button type="button" onClick={retry} style={{ background: 'none', border: 'none', padding: 0, color: '#c97b08', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>Try again</button>
+      </div>
+    );
+  }
+  return <div className={className}>{children}</div>;
+}
+
 // The jobs that need attention soonest, shared by the Production Manager's
 // overview and the Owner's and Admin's Production page so all three read the
 // same list the same way. Jobs come from the same live list, so it follows
@@ -1464,7 +1484,7 @@ function PriorityProductionQueue({ productionJobs = [], onOpenJob, onOpenBoard }
           noun="orders"
         />
         </>
-      ) : <div className="invoice-preview-empty">No active production jobs.</div>}
+      ) : <ListsEmpty>No active production jobs.</ListsEmpty>}
     </div>
   );
 }
@@ -7358,7 +7378,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                   )) : (
                     <tr>
                       <td colSpan={7} style={{ padding: '32px 18px', textAlign: 'center', color: '#8a7a6a', fontSize: 13 }}>
-                        No approved job sheets visible yet. Accounts must approve the invoice before Production can see the order sheet.
+                        <ListsEmpty className="">No approved job sheets visible yet. Accounts must approve the invoice before Production can see the order sheet.</ListsEmpty>
                       </td>
                     </tr>
                   )}
@@ -10344,11 +10364,24 @@ function App() {
   // A page change must not throw away a read that is still on its way, so a read
   // is only dropped when a newer one has started or the person has signed out.
   const listsGeneration = useRef(0);
+  // Whether the orders have arrived, so a page can say Loading, or offer another
+  // try, instead of showing an empty list that only looks like a finished one.
+  const [listsStatus, setListsStatus] = useState('loading');
+  const listsRetries = useRef(0);
+  const listsRetryTimer = useRef(null);
+  const retryLists = () => {
+    listsRetries.current = 0;
+    setListsStatus('loading');
+    setRefreshTick((tick) => tick + 1);
+  };
 
   useEffect(() => {
     if (!signedIn) {
       listsLoadedAt.current = { at: 0, tick: -1, signedIn: false };
       listsGeneration.current += 1;
+      window.clearTimeout(listsRetryTimer.current);
+      listsRetries.current = 0;
+      setListsStatus('loading');
       return undefined;
     }
     const previous = listsLoadedAt.current;
@@ -10376,15 +10409,31 @@ function App() {
       if (isCancelled() || !source) return;
       setProductionJobs(source.map((invoice) => productionJobFromInvoice(invoice, profiles)).filter(Boolean));
     };
+    const markReady = () => { listsRetries.current = 0; setListsStatus('ready'); };
+    // A list that could not be had is asked for again a few times on its own,
+    // a little later each time; what is already on screen stays until then.
+    const couldNotLoad = () => {
+      if (isCancelled()) return;
+      setListsStatus((current) => (current === 'ready' ? current : 'failed'));
+      if (listsRetries.current >= 4) return;
+      listsRetries.current += 1;
+      window.clearTimeout(listsRetryTimer.current);
+      listsRetryTimer.current = window.setTimeout(() => {
+        setListsStatus((current) => (current === 'failed' ? 'loading' : current));
+        setRefreshTick((tick) => tick + 1);
+      }, 3000 * listsRetries.current);
+    };
     api.get('/oms/invoices/sent')
       .then((invoiceResponse) => {
         if (isCancelled()) return;
         invoices = invoiceResponse.data?.data?.invoices || [];
         setSentInvoices(invoices);
+        if (!watchesProduction) markReady();
         draw();
       })
       .catch(() => {
         // Keep the local cache visible if the API is unavailable.
+        if (!watchesProduction) couldNotLoad();
       });
     if (watchesProduction) {
       api.get('/oms/invoices/sent', { params: { production: true } })
@@ -10392,9 +10441,10 @@ function App() {
           if (isCancelled()) return;
           productionList = response.data?.data?.invoices || [];
           setProductionInvoices(productionList);
+          markReady();
           draw();
         })
-        .catch(() => {});
+        .catch(couldNotLoad);
     }
     api.get('/oms/customers')
       .then((customerResponse) => {
@@ -10870,6 +10920,7 @@ function App() {
           </div>
         </header>
 
+        <ListsStatusContext.Provider value={{ status: listsStatus, retry: retryLists }}>
         <Routes>
           {(visibleNav || []).map((view) => (
             <Route
@@ -10902,6 +10953,7 @@ function App() {
           ))}
           <Route path="*" element={<Navigate to={`/${roleSlug(role)}/${viewSlug(visibleNav?.[0] || 'Overview')}`} replace />} />
         </Routes>
+        </ListsStatusContext.Provider>
       </main>
       {/* A role with few enough views shows them all, so More is dropped —
           for a Tailor it opened a drawer holding nothing new. */}

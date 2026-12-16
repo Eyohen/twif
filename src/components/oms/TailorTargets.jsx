@@ -44,15 +44,22 @@ export function TailorTargetBoard({ showFlags = true }) {
   const [week, setWeek] = useState('');
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    let timer;
     setFailed(false);
     api.get('/oms/tailor-targets', { params: week ? { week } : {} })
       .then((response) => { if (!cancelled) setData(response.data?.data || null); })
-      .catch(() => { if (!cancelled) setFailed(true); });
-    return () => { cancelled = true; };
-  }, [week]);
+      .catch(() => {
+        if (cancelled) return;
+        setFailed(true);
+        // Once on its own before the reader is asked to.
+        if (attempt < 2) timer = window.setTimeout(() => setAttempt((n) => n + 1), 3000);
+      });
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [week, attempt]);
 
   const current = data?.week;
   const goBack = () => setWeek(shiftWeek(current.start, -1));
@@ -71,7 +78,13 @@ export function TailorTargetBoard({ showFlags = true }) {
       </div>
 
       <div className="target-list">
-        {failed ? <div className="invoice-preview-empty">The targets could not be loaded.</div> : null}
+        {!failed && !data ? <div className="invoice-preview-empty" role="status">Loading the targets…</div> : null}
+        {failed ? (
+          <div className="invoice-preview-empty" role="alert">
+            The targets could not be loaded.{' '}
+            <button type="button" onClick={() => setAttempt((n) => n + 1)} style={{ background: 'none', border: 'none', padding: 0, color: '#c97b08', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>Try again</button>
+          </div>
+        ) : null}
         {!failed && data && !data.tailors.length ? <div className="invoice-preview-empty">No tailors are set up yet.</div> : null}
         {!failed && data ? data.tailors.map((tailor) => (
           <div key={tailor.id} className="target-row">

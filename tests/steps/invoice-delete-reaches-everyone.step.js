@@ -2,6 +2,10 @@ import { Given, When, Then } from '@cucumber/cucumber';
 import { expect } from '@playwright/test';
 import { API_URL } from '../support/world.js';
 
+Given("the page clock is under the test's control", async function () {
+  await this.page.clock.install();
+});
+
 Given('an unpaid invoice exists that nobody has approved', async function () {
   const stamp = Date.now().toString().slice(-6);
   const manager = await this.api('Store Manager');
@@ -31,5 +35,8 @@ When('the Owner deletes that invoice', async function () {
 });
 
 Then('the invoice should leave my list without my doing anything', { timeout: 100000 }, async function () {
+  // The list is read again every five minutes; the clock is moved on rather
+  // than the test waiting that long.
+  await this.page.clock.runFor(5 * 60 * 1000 + 5000);
   await expect(this.page.locator('tr, article', { hasText: this.deleteInvoice })).toHaveCount(0, { timeout: 90000 });
 });

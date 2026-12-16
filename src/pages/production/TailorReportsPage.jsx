@@ -57,6 +57,9 @@ const Figure = ({ label, value, detail, tone = 'plain' }) => (
 
 export default function TailorReportsPage({ mode = 'list', productionJobs = [] }) {
   const [staff, setStaff] = useState([]);
+  // 'loading' until the staff list arrives; a failure is not an empty list.
+  const [staffStatus, setStaffStatus] = useState('loading');
+  const [staffTry, setStaffTry] = useState(0);
   const [period, setPeriod] = useState('week');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState(todayIso());
@@ -67,10 +70,22 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
   const [search, setSearch] = useState('');
 
   useEffect(() => {
+    let cancelled = false;
+    let timer;
     api.get('/oms/staff')
-      .then((response) => setStaff(response.data?.data?.staffUsers || []))
-      .catch(() => setStaff([]));
-  }, []);
+      .then((response) => {
+        if (cancelled) return;
+        setStaff(response.data?.data?.staffUsers || []);
+        setStaffStatus('ready');
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // Once on its own, a little later, before asking the reader to.
+        setStaffStatus((current) => (current === 'ready' ? current : 'failed'));
+        if (staffTry < 2) timer = globalThis.setTimeout(() => { setStaffStatus('loading'); setStaffTry((n) => n + 1); }, 3000);
+      });
+    return () => { cancelled = true; globalThis.clearTimeout(timer); };
+  }, [staffTry]);
 
   const tailors = useMemo(
     () => staff.filter((person) => person.role === 'tailor' && person.status === 'active'),
@@ -238,8 +253,12 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
       <PeriodBar {...{ period, setPeriod, from, setFrom, to, setTo }} />
 
       {!tailors.length ? (
-        <div className="os-card" style={{ padding: 40, textAlign: 'center', color: '#8a7a6a' }}>
-          No tailors on the staff list yet.
+        <div className="os-card" style={{ padding: 40, textAlign: 'center', color: '#8a7a6a' }} role={staffStatus === 'ready' ? undefined : 'status'}>
+          {staffStatus === 'loading' ? 'Loading tailors…' : staffStatus === 'failed' ? (
+            <>The tailors could not be loaded.{' '}
+              <button type="button" onClick={() => { setStaffStatus('loading'); setStaffTry((n) => n + 1); }} style={{ background: 'none', border: 'none', padding: 0, color: '#c97b08', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>Try again</button>
+            </>
+          ) : 'No tailors on the staff list yet.'}
         </div>
       ) : mode === 'performance' ? (
         Object.entries(byDepartment).map(([department, group]) => {
