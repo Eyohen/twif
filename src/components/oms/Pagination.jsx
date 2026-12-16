@@ -2,7 +2,7 @@
 // changed nothing when clicked, while the list itself only ever showed the
 // first ten rows. Anything past row ten could not be reached at all.
 
-const pageNumbers = (page, pageCount) => {
+export const pageNumbers = (page, pageCount) => {
   if (pageCount <= 7) return Array.from({ length: pageCount }, (_, index) => index + 1);
   // A long list keeps the ends and a window around wherever the reader is,
   // rather than printing every page number across the footer.

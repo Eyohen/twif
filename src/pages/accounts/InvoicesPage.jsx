@@ -5,6 +5,7 @@ import { money, invoiceReviewLabel, amountReceived, amountOutstanding, formatMom
 import { periodFromParams } from '../../utils/periodNav';
 import PeriodFilter, { DEFAULT_PERIODS, ALL_TIME, periodsWithAllTime, initialCustomRange } from '../../components/oms/PeriodFilter';
 import { Status } from '../../components/oms/Common';
+import { pageNumbers } from '../../components/oms/Pagination';
 import InvoiceActionConfirmModal from '../../components/oms/InvoiceActionConfirmModal';
 import ReviewInvoicePage from './ReviewInvoicePage';
 
@@ -340,9 +341,11 @@ export default function AccountsInvoicesPage({ sentInvoices = [], onApproveInvoi
           </span>
           <div>
             <button type="button" disabled={page <= 1} onClick={() => setCurrentPage(page - 1)}>‹</button>
-            {Array.from({ length: pageCount }, (_, index) => index + 1).map((number) => (
-              <button type="button" key={number} className={number === page ? 'active' : ''} onClick={() => setCurrentPage(number)}>{number}</button>
-            ))}
+            {/* Every page number used to be printed, which ran off the side of the
+                screen once the list held a few hundred invoices. */}
+            {pageNumbers(page, pageCount).map((number, index) => (number === '…'
+              ? <span key={`gap-${index}`} style={{ padding: '0 4px', color: '#b0a090' }}>…</span>
+              : <button type="button" key={number} className={number === page ? 'active' : ''} onClick={() => setCurrentPage(number)}>{number}</button>))}
             <button type="button" disabled={page >= pageCount} onClick={() => setCurrentPage(page + 1)}>›</button>
           </div>
         </footer>
