@@ -4,7 +4,7 @@ Feature: The Owner's Overview filter order and clickable banners
 
   Scenario: The Overview filter is in the requested order and opens on Today
     Given I am signed in as the Owner
-    Then the Overview period options should be Yesterday, Today, This Week, Last Week, This Month, Last Month, This Year, Custom in that order
+    Then the Overview period options should be Last Month, Last Week, Yesterday, Today, This Week, This Month, This Year, Custom in that order
     And Today should be the chosen Overview period
 
   Scenario Outline: The <banner> banner opens <page> with the right filter
@@ -38,7 +38,7 @@ Feature: The Owner's Overview filter order and clickable banners
   Scenario: The Admin's Overview is the Owner's, with the same seven banners
     Given I am signed in as the Administrator
     Then the Admin Overview should have the same sections as the Owner Overview
-    And the Overview period options should be Yesterday, Today, This Week, Last Week, This Month, Last Month, This Year, Custom in that order
+    And the Overview period options should be Last Month, Last Week, Yesterday, Today, This Week, This Month, This Year, Custom in that order
     And Today should be the chosen Overview period
 
   Scenario Outline: The Admin's <banner> banner opens <page> with the right filter

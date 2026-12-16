@@ -52,7 +52,8 @@ const notificationsFor = async (world, role, event) => {
 
 const decide = async (world, role, data) => {
   const client = await world.api(role);
-  const response = await client.patch(`${API_URL}/oms/invoices/${world.discountInvoice}/discount-approval`, { data });
+  const current = await readInvoice(world);
+  const response = await client.patch(`${API_URL}/oms/invoices/${world.discountInvoice}/discount-approval`, { data: { signature: current.discountApproval?.signature, ...data } });
   const result = { status: response.status(), body: await response.json().catch(() => ({})) };
   await client.dispose();
   return result;
@@ -198,4 +199,30 @@ Then('re-sending the pending invoice should be refused', async function () {
   expect(result.data.discountPending).toBe(true);
   expect(result.message).toMatch(/not been emailed/i);
   await client.dispose();
+});
+
+When('the Store Manager sends an invoice whose total is half its items with no discount typed', async function () {
+  const stamp = Date.now().toString().slice(-6);
+  this.discountInvoice = `INVDSC${stamp}`;
+  this.discountCustomer = `Hidden Discount ${stamp}`;
+  const client = await this.api('Store Manager');
+  const sent = { ...body(this, { discount: false }), balanceDue: 50000, skipEmail: true };
+  const response = await client.post(`${API_URL}/oms/invoices/send-email`, { data: sent });
+  this.hiddenResponse = { status: response.status(), body: await response.json().catch(() => ({})) };
+  await client.dispose();
+});
+
+Then('the invoice should be refused for a total below its items', function () {
+  expect(this.hiddenResponse.status).toBe(400);
+  expect(this.hiddenResponse.body.message).toMatch(/lower than its items/);
+});
+
+Then('the Owner deciding on the discount as it first was should be refused as changed', async function () {
+  const stale = JSON.stringify({ lines: [['percent', 10]], invoice: ['percent', 0] });
+  const client = await this.api('Owner');
+  const response = await client.patch(`${API_URL}/oms/invoices/${this.discountInvoice}/discount-approval`, { data: { decision: 'approve', signature: stale } });
+  expect(response.status()).toBe(409);
+  expect((await response.json()).message).toMatch(/changed after you opened it/);
+  await client.dispose();
+  expect((await readInvoice(this)).discountApproval.status).toBe('Pending');
 });

@@ -23,11 +23,11 @@ Given('an invoice was raised just now', async function () {
   await manager.dispose();
 });
 
-Then('the date filters should be Today, This Week, This Month, This Year, All Time and Custom', async function () {
+Then('the date filters should be Last Month, Last Week, Yesterday, Today, This Week, This Month, This Year, All Time and Custom', async function () {
   const group = this.page.getByRole('group', { name: 'Time period' });
   await expect(group).toBeVisible({ timeout: 20000 });
   const labels = await group.getByRole('button').allInnerTexts();
-  expect(labels).toEqual(['Today', 'This Week', 'This Month', 'This Year', 'All Time', 'Custom']);
+  expect(labels).toEqual(['Last Month', 'Last Week', 'Yesterday', 'Today', 'This Week', 'This Month', 'This Year', 'All Time', 'Custom']);
 });
 
 When('I choose the {string} date filter on Invoices', async function (label) {

@@ -5,14 +5,20 @@ import { todayIso } from '../../utils/oms';
 // list should be able to show everything. `period` is the key; the date pair
 // is only read while the key is 'custom'.
 export const DEFAULT_PERIODS = [
-  ['today', 'Today'],
+  ['lastMonth', 'Last Month'],
+  ['lastWeek', 'Last Week'],
   ['yesterday', 'Yesterday'],
+  ['today', 'Today'],
   ['week', 'This Week'],
   ['month', 'This Month'],
+  ['year', 'This Year'],
   ['custom', 'Custom'],
 ];
 
 export const ALL_TIME = ['all', 'All Time'];
+
+// The same choices with All Time before Custom, for lists that can show everything.
+export const periodsWithAllTime = (periods = DEFAULT_PERIODS) => [...periods.filter(([key]) => key !== 'custom'), ALL_TIME, ['custom', 'Custom']];
 
 export default function PeriodFilter({
   period,

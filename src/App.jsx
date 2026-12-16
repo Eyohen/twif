@@ -36,7 +36,7 @@ import RecordPaymentForm from './components/oms/RecordPaymentForm';
 import PaymentEvidenceGallery from './components/oms/PaymentEvidenceGallery';
 import Pagination from './components/oms/Pagination';
 import {
-  money, todayIso, invoiceSeed, invoiceItemSeed, trackingTokenSeed, toNumber,
+  money, todayIso, addDaysIso, invoiceSeed, invoiceItemSeed, trackingTokenSeed, toNumber,
   dateInputValue, customerStatus, paymentStatusLabels, invoiceApprovalStatus, invoiceDisplayApproval, invoiceReviewLabel,
   isInvoiceApproved, canShowJobInProduction, productionBlockReason, productionJobFromInvoice,
   mergeJobsByInvoice, classNames, isAwaitingPayment, isFullyPaid, paidPercent, DEFAULT_RELEASE_PERCENT,
@@ -59,9 +59,9 @@ import { orderedMeasurementEntries } from './utils/measurements';
 import { compressedImageDataUrl } from './utils/image';
 import ClarificationImagePicker from './components/oms/ClarificationImagePicker';
 import { periodParams, periodFromParams } from './utils/periodNav';
-import ReportPeriodFilter, { reportRange } from './components/oms/ReportPeriodFilter';
+import ReportPeriodFilter, { reportRange, REPORT_PERIODS } from './components/oms/ReportPeriodFilter';
 import DiscountApprovalPanel from './components/oms/DiscountApprovalPanel';
-import PeriodFilter, { ALL_TIME, DEFAULT_PERIODS, initialCustomRange } from './components/oms/PeriodFilter';
+import PeriodFilter, { ALL_TIME, DEFAULT_PERIODS, periodsWithAllTime, initialCustomRange } from './components/oms/PeriodFilter';
 import { TailorTargetBoard } from './components/oms/TailorTargets';
 import TailorTargetPage from './pages/production/TailorTargetPage';
 
@@ -181,7 +181,7 @@ const NAV_LABEL_OVERRIDES = {
 };
 
 // Today, Yesterday, This Week, This Month, All Time and a Custom range.
-const INVOICE_PERIODS = [...DEFAULT_PERIODS.slice(0, 4), ALL_TIME, DEFAULT_PERIODS[4]];
+const INVOICE_PERIODS = periodsWithAllTime();
 
 // Whether an invoice belongs under one of the status tabs on the Invoices page.
 // The tab counts, the list and the Total Invoice summary all read through this,
@@ -739,7 +739,7 @@ function OwnerOverview({ role = 'owner', sentInvoices = [], productionJobs = [],
   return (
     <div className="owner-dashboard">
       <div className="owner-period-filter">
-        {[['yesterday','Yesterday'],['today','Today'],['week','This Week'],['month','This Month'],['year','This Year'],['custom','Custom']].map(([key,label]) => (
+        {REPORT_PERIODS.map(([key,label]) => (
           <button key={key} className={period === key ? 'active' : ''} aria-pressed={period === key} onClick={() => setPeriod(key)}>{label}</button>
         ))}
         {period === 'custom' && (
@@ -1470,28 +1470,22 @@ function PriorityProductionQueue({ productionJobs = [], onOpenJob, onOpenBoard }
 }
 
 function ProductionOverview({ productionJobs = [], onNavigate }) {
-  const readyJobs = productionJobs.filter((job) => isFinishedStatus(job.status));
-  const unassignedJobs = productionJobs.filter((job) => !job.tailor || job.tailor === 'Unassigned');
+  // Ready means waiting for the store; an order already collected is closed.
+  const readyJobs = productionJobs.filter((job) => ['Ready', 'Ready for Collection'].includes(job.status));
+  const unassignedJobs = productionJobs.filter((job) => job.status === 'Order Sheet Confirmed');
   const fabricPending = productionJobs.filter((job) => !job.fabricConfirmed);
-  const activeJobs = productionJobs.filter((job) => !isFinishedStatus(job.status));
-  const now = new Date();
-  const inSevenDays = new Date(now);
-  inSevenDays.setDate(now.getDate() + 7);
-  const dueSoon = activeJobs.filter((job) => {
-    const deliveryDate = new Date(job.delivery);
-    return !Number.isNaN(deliveryDate.getTime()) && deliveryDate >= now && deliveryDate <= inSevenDays;
-  });
-  const overdueJobs = activeJobs.filter((job) => {
-    const deliveryDate = new Date(job.delivery);
-    return !Number.isNaN(deliveryDate.getTime()) && deliveryDate < now;
-  });
+  // Active work is what has a status Production still has to move: Ready to Assign,
+  // Assigned and In Progress. Each card counts exactly what its link then shows.
+  const activeJobs = productionJobs.filter((job) => ['Order Sheet Confirmed', 'Assigned', 'In Progress'].includes(job.status));
+  const dueSoon = productionJobs.filter(dueWithinSevenDays);
+  const overdueJobs = productionJobs.filter((job) => job.status === 'In Progress' && job.delivery && String(job.delivery).slice(0, 10) < todayIso());
 
   return (
     <div className="stack production-overview">
       <section className="metrics-grid">
-        <Stat label="Active jobs" value={String(activeJobs.length)} detail={`${productionJobs.length} total job sheets`} onClick={() => onNavigate?.('Production')} />
+        <Stat label="Active jobs" value={String(activeJobs.length)} detail={`${productionJobs.length} total job sheets`} onClick={() => onNavigate?.('Production', { filter: 'Active jobs' })} />
         <Stat label="Unassigned" value={String(unassignedJobs.length)} detail="Waiting for a tailor" tone={unassignedJobs.length ? 'alert' : undefined} onClick={() => onNavigate?.('Production', { filter: 'Order Sheet Confirmed' })} />
-        <Stat label="Due in 7 days" value={String(dueSoon.length)} detail={`${overdueJobs.length} overdue`} tone={overdueJobs.length ? 'alert' : 'gold'} onClick={() => onNavigate?.('Production')} />
+        <Stat label="Due in 7 days" value={String(dueSoon.length)} detail={`${overdueJobs.length} overdue`} tone={overdueJobs.length ? 'alert' : 'gold'} onClick={() => onNavigate?.('Production', { filter: 'Due in 7 days' })} />
         <Stat label="Ready" value={String(readyJobs.length)} detail="Awaiting collection or handoff" onClick={() => onNavigate?.('Production', { filter: 'Ready' })} />
       </section>
 
@@ -2440,7 +2434,7 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
   const knownStores = useStores();
   const [storeFilter, setStoreFilter] = useState('All');
   // A banner on an Overview opens this page on the period it was counted over.
-  const carriedPeriod = periodFromParams(window.location.search, ['all', 'today', 'yesterday', 'week', 'month', 'custom']);
+  const carriedPeriod = periodFromParams(window.location.search, ['all', 'lastMonth', 'lastWeek', 'yesterday', 'today', 'week', 'month', 'year', 'custom'], 'today');
   const [invoicePeriod, setInvoicePeriod] = useState(carriedPeriod.period);
   const [invoiceSort, setInvoiceSort] = useState('Newest first');
   const [invoiceRange, setInvoiceRange] = useState(carriedPeriod.range);
@@ -2818,7 +2812,7 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
         onBack={() => setShowOrderSheet(false)}
         onEdit={(invoiceNumber) => onNavigate?.('Order Sheet', { edit: invoiceNumber })}
         onArchive={mayArchive ? () => archiveOrderSheet(selectedInvoice) : undefined}
-        onDelete={currentRole?.id === 'owner' && selectedInvoice.orderSheet?.status ? () => deleteOrderSheet(selectedInvoice) : undefined}
+        onDelete={['owner', 'admin'].includes(currentRole?.id) && selectedInvoice.orderSheet?.status ? () => deleteOrderSheet(selectedInvoice) : undefined}
       />
     );
   }
@@ -6533,22 +6527,39 @@ function InventoryProductionView({ productionJobs = [], onNavigate }) {
 const AWAITING_FABRIC = 'Awaiting Fabrics Allocation';
 // Not a tab of its own: what the In Progress figure counts, shown when it is clicked.
 const WITH_TAILORS = 'With tailors';
-const PRODUCTION_FILTERS = ['All', 'Order Sheet Confirmed', 'Assigned', 'In Progress', 'Ready', AWAITING_FABRIC];
+// Set from the Production Manager's Overview cards, and shown as a chip rather than a tab.
+const ACTIVE_JOBS = 'Active jobs';
+const DUE_SOON = 'Due in 7 days';
+const ACTIVE_STATUSES = ['Order Sheet Confirmed', 'Assigned', 'In Progress'];
+// In Progress work whose delivery date falls from today to seven days ahead.
+const dueWithinSevenDays = (job) => {
+  if (job.status !== 'In Progress' || !job.delivery) return false;
+  const day = String(job.delivery).slice(0, 10);
+  const today = todayIso();
+  return day >= today && day <= addDaysIso(today, 7);
+};
+const PRODUCTION_FILTERS = ['All', 'Order Sheet Confirmed', 'Assigned', 'In Progress', 'Ready', AWAITING_FABRIC, 'Stopped'];
 const awaitingFabricAllocation = (job) => {
   if (['Ready', 'Ready for Collection', 'Completed'].includes(job.status)) return false;
   const garments = Array.isArray(job.items) && job.items.length ? job.items : [job];
   return garments.some((item) => !item.fabricAllocated);
 };
 
-function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, currentRole, onOverrideHold, onApproveInvoice }) {
+function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, currentRole, onOverrideHold, onApproveInvoice, onOrderSheetUpdated }) {
   const departments = useDepartments();
   const canOverrideHold = ['owner', 'admin'].includes(currentRole?.id);
+  // Stop Production: asked for twice (choose it, then confirm) so it cannot be done by a slip.
+  const [stopping, setStopping] = useState(false);
+  const [stopReason, setStopReason] = useState('');
+  const [stopBusy, setStopBusy] = useState(false);
+  const [stopError, setStopError] = useState('');
   const [pendingReject, setPendingReject] = useState(null);
   const [heldPage, setHeldPage] = useState(1);
   const HELD_PAGE_SIZE = 5;
   const [statusFilter, setStatusFilter] = useState('All');
   const [query, setQuery] = useState('');
   const [jobModal, setJobModal] = useState(null);
+  useEffect(() => { setStopping(false); setStopReason(''); setStopError(''); }, [jobModal?.invoiceNumber]);
   const [toast, setToast] = useState(null);
   const [inventory, setInventory] = useState([]);
   const [tailors, setTailors] = useState([]);
@@ -6588,7 +6599,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
   const requestedFilter = searchParams.get('filter');
   useEffect(() => {
     if (!requestedFilter) return;
-    if (PRODUCTION_FILTERS.includes(requestedFilter)) {
+    if ([...PRODUCTION_FILTERS, ACTIVE_JOBS, DUE_SOON].includes(requestedFilter)) {
       setStatusFilter(requestedFilter);
       setPage(1);
     }
@@ -6596,7 +6607,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
   }, [requestedFilter, setSearchParams]);
 
   const filteredJobs = productionJobs.filter((job) => (
-    (statusFilter === 'All' ? true : statusFilter === AWAITING_FABRIC ? awaitingFabricAllocation(job) : statusFilter === WITH_TAILORS ? ['Assigned', 'In Progress'].includes(job.status) : job.status === statusFilter)
+    (statusFilter === 'All' ? true : statusFilter === AWAITING_FABRIC ? awaitingFabricAllocation(job) : statusFilter === WITH_TAILORS ? ['Assigned', 'In Progress'].includes(job.status) : statusFilter === ACTIVE_JOBS ? ACTIVE_STATUSES.includes(job.status) : statusFilter === DUE_SOON ? dueWithinSevenDays(job) : job.status === statusFilter)
     && `${job.customer} ${job.invoiceNumber} ${job.item}`.toLowerCase().includes(query.toLowerCase())
   ));
   // Every job the company has ever raised, rendered in full — in both a
@@ -7257,6 +7268,12 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                   />
                 </div>
               </div>
+              {[ACTIVE_JOBS, DUE_SOON, WITH_TAILORS].includes(statusFilter) ? (
+                <div data-testid="board-filter-chip" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, fontWeight: 700, color: '#5a4e42' }}>
+                  Showing: {statusFilter === ACTIVE_JOBS ? 'Ready to Assign, Assigned and In Progress' : statusFilter === DUE_SOON ? 'In Progress, due in the next 7 days' : 'Assigned and In Progress'}
+                  <button type="button" onClick={() => setStatusFilter('All')} style={{ border: '1px solid #ddd5c8', background: '#fff', borderRadius: 14, padding: '3px 10px', cursor: 'pointer', fontSize: 11 }}>Clear ✕</button>
+                </div>
+              ) : null}
               {/* Status tabs */}
               <nav style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 0 }}>
                 {productionTabs.map((tab) => {
@@ -7800,6 +7817,42 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
               />
 
               {/* Action buttons */}
+              {canOverrideHold && ['Assigned', 'In Progress'].includes(jobModal.status) ? (
+                <div data-testid="stop-production" style={{ border: '1px solid #f0c8b8', background: '#fff7f3', borderRadius: 10, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {stopping ? (
+                    <>
+                      <strong style={{ fontSize: 13, color: '#8a3520' }}>Stop production on {jobModal.invoiceNumber}?</strong>
+                      <p style={{ margin: 0, fontSize: 12, color: '#5a4e42' }}>The order stops progressing and no longer counts as active work. It can then be deleted. This is recorded against your name.</p>
+                      <textarea aria-label="Reason for stopping production" value={stopReason} maxLength={500} rows={2} onChange={(event) => setStopReason(event.target.value)} placeholder="Reason (optional)" style={{ fontFamily: 'inherit', fontSize: 13, padding: 8, borderRadius: 6, border: '1px solid #ddd5c8' }} />
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button type="button" disabled={stopBusy} onClick={async () => {
+                          setStopBusy(true); setStopError('');
+                          try {
+                            const response = await api.post(`/oms/jobs/${encodeURIComponent(jobModal.invoiceNumber)}/stop-production`, { reason: stopReason });
+                            const next = response.data?.data?.orderSheet;
+                            if (next) onOrderSheetUpdated?.(jobModal.invoiceNumber, next);
+                            notify(response.data?.message || 'Production stopped', 'success');
+                            setStopping(false); setStopReason(''); setJobModal(null);
+                          } catch (error) {
+                            setStopError(error.response?.data?.message || 'Production could not be stopped');
+                          } finally { setStopBusy(false); }
+                        }} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: '#8a3520', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>{stopBusy ? 'Stopping…' : 'Yes, stop production'}</button>
+                        <button type="button" disabled={stopBusy} onClick={() => { setStopping(false); setStopError(''); }} style={{ padding: '8px 14px', border: '1px solid #ddd5c8', borderRadius: 8, background: '#fff', cursor: 'pointer' }}>Cancel</button>
+                      </div>
+                      {stopError ? <p role="alert" style={{ margin: 0, fontSize: 12, color: '#8a3520' }}>{stopError}</p> : null}
+                    </>
+                  ) : (
+                    <button type="button" onClick={() => setStopping(true)} style={{ alignSelf: 'flex-start', padding: '8px 14px', border: '1px solid #8a3520', borderRadius: 8, background: '#fff', color: '#8a3520', fontWeight: 700, cursor: 'pointer' }}>Stop Production</button>
+                  )}
+                </div>
+              ) : null}
+              {Array.isArray(jobModal.productionLog) && jobModal.productionLog.length ? (
+                <div data-testid="production-log" style={{ fontSize: 12, color: '#5a4e42', background: '#faf7f3', border: '1px solid #eee5da', borderRadius: 8, padding: '8px 12px' }}>
+                  {jobModal.productionLog.map((entry, index) => (
+                    <div key={`${entry.at}-${index}`}>{entry.action} · {entry.by} · {formatMoment(entry.at)}{entry.from ? ` · was ${entry.from}` : ''}{entry.reason ? ` — ${entry.reason}` : ''}</div>
+                  ))}
+                </div>
+              ) : null}
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 {/* Starting work needs a tailor, and starting it allocates the
                     fabric — Production shouldn't have to do that as a separate
@@ -10147,7 +10200,7 @@ function renderView(activeView, role, viewProps = {}) {
     : <PaymentsView sentInvoices={viewProps.sentInvoices} onApproveInvoice={viewProps.onApproveInvoice} releasePercent={viewProps.releasePercent} />;
   if (activeView === 'Assign Fabric' && role === 'inventory_manager') return <InventoryAssignFabricTab onNavigate={viewProps.onNavigate} />;
   if (activeView === 'Production' && role === 'inventory_manager') return <InventoryProductionView productionJobs={viewProps.productionJobs} onNavigate={viewProps.onNavigate} />;
-  if (activeView === 'Production') return <ProductionView productionJobs={viewProps.productionJobs} blockedJobs={viewProps.blockedProductionJobs} onUpdateJob={viewProps.onUpdateJob} currentRole={viewProps.currentRole} onOverrideHold={viewProps.onOverrideHold} onApproveInvoice={viewProps.onApproveInvoice} />;
+  if (activeView === 'Production') return <ProductionView productionJobs={viewProps.productionJobs} blockedJobs={viewProps.blockedProductionJobs} onUpdateJob={viewProps.onUpdateJob} currentRole={viewProps.currentRole} onOverrideHold={viewProps.onOverrideHold} onApproveInvoice={viewProps.onApproveInvoice} onOrderSheetUpdated={viewProps.onOrderSheetUpdated} />;
   // Adding stock is limited to Inventory, Owner and Admin — Production and
   // Store Managers can see levels for planning/sales but cannot change them, and an Owner
   // both adds directly and reviews the edit requests other roles submit.

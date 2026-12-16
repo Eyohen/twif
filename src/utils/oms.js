@@ -734,6 +734,7 @@ export const productionJobFromInvoice = (invoice, customers = []) => {
     fabricConfirmLog: Array.isArray(sheet.fabricConfirmLog) ? sheet.fabricConfirmLog : [],
     collectionNotifiedAt: sheet.collectionNotifiedAt || null,
     collectedAt: sheet.collectedAt || null,
+    productionLog: Array.isArray(sheet.productionLog) ? sheet.productionLog : [],
     fabricAllocated: Boolean(sheet.fabricAllocated),
     fabricUsage: sheet.fabricUsage || '',
     fabricUnit: sheet.fabricUnit || '',
@@ -768,8 +769,10 @@ export const mergeJobsByInvoice = (currentJobs, incomingJobs) => {
 export const classNames = (...items) => items.filter(Boolean).join(' ');
 
 export const PERIOD_OPTIONS = [
-  ['today', 'Today'],
+  ['lastMonth', 'Last Month'],
+  ['lastWeek', 'Last Week'],
   ['yesterday', 'Yesterday'],
+  ['today', 'Today'],
   ['week', 'This Week'],
   ['month', 'This Month'],
   ['quarter', 'This Quarter'],
@@ -779,6 +782,8 @@ export const PERIOD_OPTIONS = [
 
 // The periods a tailor's log and the performance screens are read over.
 export const LOG_PERIODS = [
+  ['lastMonth', 'Last Month'],
+  ['lastWeek', 'Last Week'],
   ['week', 'Week'],
   ['month', 'Month'],
   ['quarter', 'Quarter'],
@@ -826,6 +831,18 @@ export const filterByPeriod = (records, getDate, period, customFrom, customTo) =
     return records.filter((record) => on(record) === yesterday);
   }
   if (period === 'week') return records.filter((record) => on(record) >= weekFrom && on(record) <= weekTo);
+  if (period === 'lastWeek') {
+    const from = addDaysIso(weekFrom, -7);
+    const to = addDaysIso(weekFrom, -1);
+    return records.filter((record) => on(record) >= from && on(record) <= to);
+  }
+  if (period === 'lastMonth') {
+    const first = new Date(`${monthStart}T12:00:00`);
+    first.setMonth(first.getMonth() - 1);
+    const from = localIso(first);
+    const to = addDaysIso(monthStart, -1);
+    return records.filter((record) => on(record) >= from && on(record) <= to);
+  }
   if (period === 'month') return records.filter((record) => on(record) >= monthStart);
   if (period === 'quarter') {
     const quarterStart = new Date();
@@ -861,6 +878,16 @@ export const periodWindow = (period, customFrom, customTo) => {
     return { start, end: yesterdayEnd };
   }
   if (period === 'week') { return { start: startOfWeek(), end }; }
+  if (period === 'lastWeek') {
+    const thisMonday = startOfWeek();
+    const lastMonday = new Date(thisMonday);
+    lastMonday.setDate(lastMonday.getDate() - 7);
+    return { start: lastMonday, end: new Date(thisMonday.getTime() - 1) };
+  }
+  if (period === 'lastMonth') {
+    const first = new Date(start.getFullYear(), start.getMonth() - 1, 1);
+    return { start: first, end: new Date(start.getFullYear(), start.getMonth(), 1, 0, 0, 0, -1) };
+  }
   if (period === 'month') { start.setDate(1); return { start, end }; }
   if (period === 'quarter') { start.setMonth(Math.floor(start.getMonth() / 3) * 3, 1); return { start, end }; }
   if (period === 'year') { start.setMonth(0, 1); return { start, end }; }

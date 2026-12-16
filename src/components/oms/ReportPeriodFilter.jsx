@@ -3,12 +3,12 @@ import { todayIso } from '../../utils/oms';
 // The Owner's and Admin's Reports filter. It looks and behaves like the one on
 // the Overview, with the options in this order: Yesterday first, Custom last.
 export const REPORT_PERIODS = [
+  ['lastMonth', 'Last Month'],
+  ['lastWeek', 'Last Week'],
   ['yesterday', 'Yesterday'],
   ['today', 'Today'],
   ['week', 'This Week'],
-  ['lastWeek', 'Last Week'],
   ['month', 'This Month'],
-  ['lastMonth', 'Last Month'],
   ['year', 'This Year'],
   ['custom', 'Custom'],
 ];

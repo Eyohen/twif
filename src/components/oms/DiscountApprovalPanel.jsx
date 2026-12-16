@@ -35,7 +35,7 @@ export default function DiscountApprovalPanel({ invoice, canDecide, onChanged })
     setBusy(true);
     setError('');
     try {
-      const response = await api.patch(`/oms/invoices/${encodeURIComponent(invoice.invoiceNumber)}/discount-approval`, { decision: choice, note: choice === 'reject' ? note : '' });
+      const response = await api.patch(`/oms/invoices/${encodeURIComponent(invoice.invoiceNumber)}/discount-approval`, { decision: choice, signature: record.signature, note: choice === 'reject' ? note : '' });
       setChoice(null);
       setNote('');
       onChanged?.(response.data?.data?.invoice);

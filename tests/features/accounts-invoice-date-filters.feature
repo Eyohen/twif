@@ -8,7 +8,7 @@ Feature: Date filters on the Accountant's Invoices page
     When I open the Invoices page
 
   Scenario: The filters on offer
-    Then the date filters should be Today, This Week, This Month, This Year, All Time and Custom
+    Then the date filters should be Last Month, Last Week, Yesterday, Today, This Week, This Month, This Year, All Time and Custom
 
   Scenario Outline: <filter> includes an invoice created now
     When I choose the "<filter>" date filter on Invoices

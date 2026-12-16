@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Clock, Package, CheckCircle, AlertCircle, Search, ChevronRight, Eye, Plus, FileText } from 'lucide-react';
 import { useStores, money, invoiceApprovalStatus, amountReceived, formatMoment, daysUntilDue, dueDateLabel, toNumber, filterByPeriod, leadTimeStatus } from '../../utils/oms';
 import { periodFromParams } from '../../utils/periodNav';
-import PeriodFilter, { ALL_TIME, DEFAULT_PERIODS, initialCustomRange } from '../../components/oms/PeriodFilter';
+import PeriodFilter, { ALL_TIME, DEFAULT_PERIODS, periodsWithAllTime, initialCustomRange } from '../../components/oms/PeriodFilter';
 import { api } from '../../lib/api';
 import { Status } from '../../components/oms/Common';
 import OrderDetailsPage from './OrderDetailsPage';
@@ -15,7 +15,7 @@ const READY_STATES = ['Ready', 'Ready for Collection'];
 // is therefore the view the register opens on, and "All" (which also holds
 // invoices nobody has paid anything on yet) comes last.
 const FILTER_TABS = ['Orders', 'Pending Accounts', 'In Production', 'Ready for Collection', 'Unpaid', 'Partial Paid', 'Paid', 'All'];
-const PERIODS = [...DEFAULT_PERIODS.slice(0, 4), ALL_TIME, DEFAULT_PERIODS[4]];
+const PERIODS = periodsWithAllTime();
 // An order is paid in full or in part, or has been approved for production by
 // the Owner or an Admin without the payment the shop asks for. Those are real
 // orders however little has been paid, so they are listed with the rest.
@@ -50,7 +50,7 @@ export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, 
     return FILTER_TABS.includes(requested) ? requested : 'Orders';
   });
   // The Overview opens this page on the period its figure was counted over.
-  const carried = periodFromParams(searchParams, ['all', 'today', 'yesterday', 'week', 'month', 'custom']);
+  const carried = periodFromParams(searchParams, ['all', 'lastMonth', 'lastWeek', 'yesterday', 'today', 'week', 'month', 'year', 'custom'], 'today');
   const [period, setPeriod] = useState(carried.period);
   const [range, setRange] = useState(carried.range);
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -160,7 +160,7 @@ export default function StoreManagerOrdersPage({ sentInvoices = [], onNavigate, 
   useEffect(() => { window.scrollTo(0, 0); }, []);
 
   if (selectedOrder) {
-    return <OrderDetailsPage order={selectedOrder} currentRole={currentRole} role={role} onDeleteSheet={role === 'owner' ? () => deleteSheet(selectedOrder) : undefined} onSheetChanged={(invoiceNumber, sheet) => { onOrderSheetUpdated?.(invoiceNumber, sheet); setSelectedOrder((current) => (current ? { ...current, orderSheet: sheet, job: sheet } : current)); }} onBack={() => { setSelectedOrder(null); window.scrollTo(0, 0); }} />;
+    return <OrderDetailsPage order={selectedOrder} currentRole={currentRole} role={role} onDeleteSheet={['owner', 'admin'].includes(role) ? () => deleteSheet(selectedOrder) : undefined} onSheetChanged={(invoiceNumber, sheet) => { onOrderSheetUpdated?.(invoiceNumber, sheet); setSelectedOrder((current) => (current ? { ...current, orderSheet: sheet, job: sheet } : current)); }} onBack={() => { setSelectedOrder(null); window.scrollTo(0, 0); }} />;
   }
 
   const kpis = [

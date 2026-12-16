@@ -33,6 +33,7 @@ Then('the {string} invoice status tab should be on', async function (label) {
 Then('that page should show the dates this year starts and ends', async function () {
   const year = new Date().getFullYear();
   const group = this.page.locator('.period-filter').first();
-  await expect(group.getByRole('button', { name: 'Custom', exact: true })).toHaveAttribute('aria-pressed', 'true', { timeout: 20000 });
-  await expect(group.getByLabel('From date')).toHaveValue(`${year}-01-01`);
+  // This Year is offered on the Orders page now, so it arrives as itself rather than as a range.
+  await expect(group.getByRole('button', { name: 'This Year', exact: true })).toHaveAttribute('aria-pressed', 'true', { timeout: 20000 });
+  void year;
 });

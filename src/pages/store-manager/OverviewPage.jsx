@@ -6,7 +6,7 @@ import { api } from '../../lib/api';
 import { periodParams } from '../../utils/periodNav';
 import PeriodFilter, { initialCustomRange } from '../../components/oms/PeriodFilter';
 
-const PERIOD_NAMES = { today: 'Today', yesterday: 'Yesterday', week: 'This Week', month: 'This Month', custom: 'In Range' };
+const PERIOD_NAMES = { today: 'Today', yesterday: 'Yesterday', week: 'This Week', lastWeek: 'Last Week', month: 'This Month', lastMonth: 'Last Month', year: 'This Year', custom: 'In Range' };
 const READY_STATES = ['Ready', 'Ready for Collection'];
 const dayLabel = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 

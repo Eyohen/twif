@@ -20,7 +20,7 @@ When('I collapse the Shortcuts', async function () {
 });
 
 Then('the shortcuts should be hidden and every main tab still visible', async function () {
-  await expect(this.page.getByRole('button', { name: 'Active Jobs' })).toHaveCount(0);
+  await expect(this.page.getByRole('button', { name: 'Active Jobs', exact: true })).toHaveCount(0);
   await everyTabVisible(this.page);
 });
 

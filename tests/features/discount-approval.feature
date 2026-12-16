@@ -71,3 +71,12 @@ Feature: A manual discount waits for an Owner or Admin to approve it
   Scenario: A pending invoice cannot be re-sent
     Given the Store Manager has raised an invoice with a discount
     Then re-sending the pending invoice should be refused
+
+  Scenario: A total lower than the items allow cannot get round the approval
+    When the Store Manager sends an invoice whose total is half its items with no discount typed
+    Then the invoice should be refused for a total below its items
+
+  Scenario: A decision made on a discount that has since changed is refused
+    Given the Store Manager has raised an invoice with a discount
+    And the Store Manager changes the discount
+    Then the Owner deciding on the discount as it first was should be refused as changed

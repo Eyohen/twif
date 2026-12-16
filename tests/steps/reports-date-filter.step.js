@@ -19,9 +19,9 @@ const rangeFor = (label) => {
   return [day(y, m, d), day(y, m, d)];
 };
 
-Then('the report period options should be Yesterday, Today, This Week, Last Week, This Month, Last Month, This Year, Custom in that order', async function () {
+Then('the report period options should be Last Month, Last Week, Yesterday, Today, This Week, This Month, This Year, Custom in that order', async function () {
   await expect(bar(this)).toBeVisible({ timeout: 20000 });
-  expect(await bar(this).getByRole('button').allInnerTexts()).toEqual(['Yesterday', 'Today', 'This Week', 'Last Week', 'This Month', 'Last Month', 'This Year', 'Custom']);
+  expect(await bar(this).getByRole('button').allInnerTexts()).toEqual(['Last Month', 'Last Week', 'Yesterday', 'Today', 'This Week', 'This Month', 'This Year', 'Custom']);
 });
 Then('Today should be the chosen report period', async function () {
   await expect(bar(this).getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-pressed', 'true');

@@ -5,7 +5,7 @@ Feature: The Owner's and Admin's Reports use the Overview's date filter
   Scenario Outline: The <role> Reports offer the periods in order and open on Today
     Given I am signed in as the <role>
     When I open the Reports page
-    Then the report period options should be Yesterday, Today, This Week, Last Week, This Month, Last Month, This Year, Custom in that order
+    Then the report period options should be Last Month, Last Week, Yesterday, Today, This Week, This Month, This Year, Custom in that order
     And Today should be the chosen report period
 
     Examples:

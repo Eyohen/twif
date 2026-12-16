@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Clock, CheckCircle, Flag, DollarSign, FileText } from 'lucide-react';
 import { money, invoiceReviewLabel, amountReceived, amountOutstanding, formatMoment, byRecentUpdate, filterByPeriod } from '../../utils/oms';
 import { periodFromParams } from '../../utils/periodNav';
-import PeriodFilter, { DEFAULT_PERIODS, ALL_TIME, initialCustomRange } from '../../components/oms/PeriodFilter';
+import PeriodFilter, { DEFAULT_PERIODS, ALL_TIME, periodsWithAllTime, initialCustomRange } from '../../components/oms/PeriodFilter';
 import { Status } from '../../components/oms/Common';
 import InvoiceActionConfirmModal from '../../components/oms/InvoiceActionConfirmModal';
 import ReviewInvoicePage from './ReviewInvoicePage';
@@ -16,7 +16,7 @@ const FULLY_OR_PARTIALLY_PAID = 'Fully / Partially Paid';
 const isPaidOrPartial = (invoice) => ['Fully Paid', 'Partial Paid'].includes(invoice.paymentStatus);
 
 // Today, This Week, This Month, This Year, All Time and a Custom range.
-const INVOICE_PERIODS = [DEFAULT_PERIODS[0], DEFAULT_PERIODS[2], DEFAULT_PERIODS[3], ['year', 'This Year'], ALL_TIME, DEFAULT_PERIODS[4]];
+const INVOICE_PERIODS = periodsWithAllTime();
 
 // Where each Overview header lands: the tab it opens, and whether it is held to
 // the current month.
@@ -34,7 +34,7 @@ export default function AccountsInvoicesPage({ sentInvoices = [], onApproveInvoi
   // period chosen; the full set is kept for opening one invoice by its number.
   // The Overview opens this page on the period its figures were counted over.
   const [searchParams, setSearchParams] = useSearchParams();
-  const carried = periodFromParams(searchParams, ['all', 'today', 'week', 'month', 'year', 'custom']);
+  const carried = periodFromParams(searchParams, ['all', 'lastMonth', 'lastWeek', 'yesterday', 'today', 'week', 'month', 'year', 'custom'], 'today');
   const [period, setPeriod] = useState(carried.period);
   const [range, setRange] = useState(carried.range);
   const invoices = useMemo(
