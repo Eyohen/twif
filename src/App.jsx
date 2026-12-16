@@ -10431,7 +10431,16 @@ function App() {
     window.addEventListener('pageshow', onVisible);
     window.addEventListener('focus', onVisible);
 
+    // Someone who stays on one page never triggers either of those, so what
+    // another person did meanwhile — an invoice deleted or archived, an order
+    // approved — stayed on their screen until they happened to move. Ask again
+    // once a minute while the app is on screen.
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') setRefreshTick((tick) => tick + 1);
+    }, 60 * 1000);
+
     return () => {
+      window.clearInterval(poll);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('pageshow', onVisible);
       window.removeEventListener('focus', onVisible);
