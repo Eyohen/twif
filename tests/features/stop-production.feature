@@ -53,3 +53,27 @@ Feature: Owner and Admin can stop production on an order
     Given a Ready order whose customer has no email address
     Then saving the sheet with a made-up collection record should change nothing
     And saving the sheet as Completed should be refused
+
+  Scenario: The Store Manager corrects a stopped order and resubmits it as a new job
+    Given an approved order whose only department is the tailor's, which the tailor has started
+    And the Owner stops production on it
+    And I am signed in as the Store Manager
+    When I open Edit & Resubmit for that order sheet
+    Then the garment, quantity, delivery date and fabric should be locked
+    When I correct the design notes and resubmit
+    Then the order should be back to Ready to Assign with the correction and no tailor
+    And the Production Manager should see it as Ready to Assign
+
+  Scenario: A resubmission cannot change the garment, quantity or fabric
+    Given a started order the Store Manager raised themselves
+    And the Owner stops production on it
+    Then saving the stopped sheet directly as the Store Manager should be refused
+    When the Store Manager resubmits it asking for a different garment, quantity and fabric
+    Then the garment, quantity and fabric should be unchanged
+    And saving the stopped sheet directly as the Store Manager should be refused
+
+  Scenario: Only a stopped order can be resubmitted, and not by Production
+    Given an approved order whose only department is the tailor's, which the tailor has started
+    Then the Store Manager should be refused when resubmitting it with status 409
+    When the Owner stops production on it
+    Then the Production Manager should be refused when resubmitting it with status 403

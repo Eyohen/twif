@@ -73,7 +73,7 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
     ['Ready for Collection', ready ? 'Ready for the customer' : 'Awaiting production', '', ready ? 'done' : 'pending'],
   ];
 
-  const mayEdit = sheet.status === 'Order Sheet Confirmed';
+  const mayEdit = ['Order Sheet Confirmed', 'Stopped'].includes(sheet.status);
 
   const facts = [
     { key: 'Invoice No.', value: order.invoiceNumber },
@@ -107,7 +107,7 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
         <div style={{ display: 'flex', gap: 8 }}>
           {mayEdit ? (
             <button type="button" onClick={() => onEdit?.(order.invoiceNumber)} style={{ ...outlineButton, background: '#1a1611', color: '#fff', borderColor: '#1a1611' }}>
-              Edit Order Sheet
+              {sheet.status === 'Stopped' ? 'Edit & Resubmit' : 'Edit Order Sheet'}
             </button>
           ) : null}
           {onArchive ? (

@@ -11,7 +11,7 @@ const readOrder = async (world) => {
   return (body?.data?.invoices || []).find((invoice) => invoice.invoiceNumber === world.readyInvoice);
 };
 
-export async function raiseOrder(world, { withOtherDepartment, noEmail = false }) {
+export async function raiseOrder(world, { withOtherDepartment, noEmail = false, raisedBy = null }) {
   const stamp = Date.now().toString().slice(-6);
   const invoiceNumber = `INVRDY${stamp}`;
   const customer = `Ready Customer ${stamp}`;
@@ -31,7 +31,8 @@ export async function raiseOrder(world, { withOtherDepartment, noEmail = false }
   const required = (department) => Object.fromEntries((department.fields || []).filter((field) => field.required).map((field) => [field.key, 'Test']));
   world.readyDepartments = { mine: mine.key, other: other?.key || null };
 
-  await client.post(`${API_URL}/oms/invoices/send-email`, {
+  const raiser = raisedBy ? await world.api(raisedBy) : client;
+  await raiser.post(`${API_URL}/oms/invoices/send-email`, {
     data: {
       store: 'lekki', invoiceNumber,
       customer: { name: customer, email: noEmail ? '' : `rdy.${stamp}@twif.test`, phone: `0817${stamp}0` },

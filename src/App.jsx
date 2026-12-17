@@ -40,7 +40,7 @@ import {
   dateInputValue, customerStatus, paymentStatusLabels, invoiceApprovalStatus, invoiceDisplayApproval, invoiceReviewLabel,
   isInvoiceApproved, canShowJobInProduction, productionBlockReason, productionJobFromInvoice,
   mergeJobsByInvoice, classNames, isAwaitingPayment, isFullyPaid, paidPercent, DEFAULT_RELEASE_PERCENT,
-  worksOnJob, jobTailors, averageScore, byRecentUpdate,
+  worksOnJob, jobTailors, averageScore, byRecentUpdate, wasStopped,
   invoiceDocumentPayload, PERIOD_OPTIONS, filterByPeriod, periodTrend, isEliteCustomer,
   periodWindow, previousWindow, withinWindow, changeAgainst, changeLabel, LOG_PERIODS, paymentsRecordedIn, lineDiscountAmount, fabricEntryLabel, fabricRequirementOf,
   amountReceived, invoicePayable, formatMoment, CUSTOMER_TRACKING_STEPS,
@@ -4829,7 +4829,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
       setSearchParams({}, { replace: true });
       return;
     }
-    if (invoice.orderSheet.status !== 'Order Sheet Confirmed') {
+    if (invoice.orderSheet.status !== 'Order Sheet Confirmed' && invoice.orderSheet.status !== 'Stopped') {
       setMessage('This order sheet already has a tailor assigned, so it can no longer be edited here.');
       setSearchParams({}, { replace: true });
       return;
@@ -4863,11 +4863,12 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
         fabricUnit: item.fabricUnit || '',
         designNotes: item.designNotes || '',
         styleImages: [0, 1, 2, 3, 4].map((slot) => (item.styleImages || [])[slot] || null),
+        styleVideos: item.styleVideos || [],
         departments: item.departments || [],
         departmentFields: item.departmentFields || {},
       })),
     });
-    setEditingSheet({ invoiceNumber: invoice.invoiceNumber, trackingToken: sheet.trackingToken || invoice.trackingToken });
+    setEditingSheet({ invoiceNumber: invoice.invoiceNumber, trackingToken: sheet.trackingToken || invoice.trackingToken, resubmit: wasStopped(sheet) });
     setSearchParams({}, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingInvoiceNumber, sentInvoices, editingSheet]);
@@ -5156,14 +5157,16 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
       return;
     }
 
+    // Fabric cannot be changed on a resubmission, so it is not asked about.
+    const fabricItems = editingSheet?.resubmit ? [] : items;
     // Asking Inventory to provide the fabric means saying what is wanted, and the
     // fabric the customer brings is recorded with how much of it came.
-    const missingDetails = items.findIndex((item) => item.fabricRequirement && !String(item.fabricRequirement.details || '').trim());
+    const missingDetails = fabricItems.findIndex((item) => item.fabricRequirement && !String(item.fabricRequirement.details || '').trim());
     if (missingDetails !== -1) {
       setMessage(`Item ${missingDetails + 1}: say what fabric the Inventory Manager should provide.`);
       return;
     }
-    const missingClientQuantity = items.findIndex((item) => (item.fabrics || [])
+    const missingClientQuantity = fabricItems.findIndex((item) => (item.fabrics || [])
       .some((entry) => entry.clientSupplied && !entry.privateSupplied && !(Number(entry.quantity) > 0)));
     if (missingClientQuantity !== -1) {
       setMessage(`Item ${missingClientQuantity + 1}: enter the quantity of fabric the client is supplying.`);
@@ -5171,7 +5174,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
     }
 
     // A fabric chosen with no quantity against it tells Inventory nothing.
-    const missingQuantity = items.findIndex((item) => (item.fabrics || [])
+    const missingQuantity = fabricItems.findIndex((item) => (item.fabrics || [])
       .some((entry) => !entry.clientSupplied && !(Number(entry.quantity) > 0)));
     if (missingQuantity !== -1) {
       setMessage(`Item ${missingQuantity + 1} has a fabric with no quantity against it. Say how much is needed, or take it off.`);
@@ -5246,6 +5249,32 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
     // one — only its content changes, so only that content is sent. The
     // invoice-owned fields (customer, store, payment, tailor, status) are left
     // alone: the server merges this into what is already saved.
+    if (editingSheet?.resubmit) {
+      setSubmitting(true);
+      try {
+        const response = await api.post(`/oms/jobs/${encodeURIComponent(editingSheet.invoiceNumber)}/resubmit`, {
+          measurements: orderSheet.measurements,
+          measurementDetails: orderSheet.measurementDetails,
+          items: orderSheet.items.map((item) => ({
+            departments: item.departments,
+            departmentFields: item.departmentFields,
+            designNotes: item.designNotes,
+            styleImages: item.styleImages,
+            styleVideos: item.styleVideos || [],
+          })),
+        });
+        onOrderSheetUpdated?.(editingSheet.invoiceNumber, response.data?.data?.orderSheet);
+      } catch (error) {
+        setMessage(error.response?.data?.message || 'The order sheet could not be resubmitted.');
+        setSubmitting(false);
+        return;
+      }
+      setMessage('Order sheet saved and sent to Production as a new job, ready to assign.');
+      setSubmitting(false);
+      setSavedAndClean(true);
+      return;
+    }
+
     if (editingSheet) {
       setSubmitting(true);
       try {
@@ -5331,7 +5360,10 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
   const linkedInvoice = sentInvoices.find((inv) => inv.invoiceNumber === sheetForm.invoiceNumber);
   // What the invoice already settled stays as the invoice has it: the garment and its
   // pieces are read-only while a sheet is made from an invoice that lists them.
-  const invoiceItemsLocked = Boolean(linkedInvoice?.items?.length) && !editingSheet;
+  // Correcting a stopped order: the garment, quantity, fabric, delivery date and
+  // order note stay as they are.
+  const resubmitting = Boolean(editingSheet?.resubmit);
+  const invoiceItemsLocked = resubmitting || (Boolean(linkedInvoice?.items?.length) && !editingSheet);
 
   return (
     <div className="os-page">
@@ -5345,7 +5377,9 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
           <ClipboardList size={22} strokeWidth={1.5} />
           <div>
             <h2>{editingSheet ? 'Edit Order Sheet' : 'Order Sheet'}</h2>
-            <p>{editingSheet ? 'Correct the items and department details before Production assigns a tailor.' : 'Create the order sheets here.'}</p>
+            <p>{resubmitting
+              ? 'Production was stopped on this order. Correct the measurements, fit note, departments, design notes or style references, then resubmit.'
+              : editingSheet ? 'Correct the items and department details before Production assigns a tailor.' : 'Create the order sheets here.'}</p>
           </div>
         </div>
         {sheetForm.invoiceNumber && (
@@ -5550,7 +5584,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                   <strong>Item {index + 1}</strong>
                   <p>Garment, quantity, delivery and design notes for this piece</p>
                 </div>
-                {sheetForm.items.length > 1 && currentRole?.id !== 'store_manager' ? (
+                {sheetForm.items.length > 1 && currentRole?.id !== 'store_manager' && !resubmitting ? (
                   <button type="button" className="os-item-remove" onClick={() => removeItem(index)}>
                     <Trash2 size={13} strokeWidth={1.8} /> Remove
                   </button>
@@ -5568,7 +5602,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                 </label>
                 <label className="os-field">
                   <span>Delivery Date</span>
-                  <input type="date" value={orderItem.delivery} onChange={(event) => updateItem(index, { delivery: event.target.value })} />
+                  <input type="date" value={orderItem.delivery} onChange={(event) => updateItem(index, { delivery: event.target.value })} readOnly={resubmitting} aria-readonly={resubmitting || undefined} />
                 </label>
               </div>
 
@@ -5643,8 +5677,8 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                     or two colours — so they are chosen one at a time and each
                     carries how much of it this order needs. Leaving it empty is
                     still fine: the choice is Production's or Inventory's. */}
-                <div className="os-field os-field-full fabric-picker">
-                  <span>Fabric{inventoryLoading ? ' (loading…)' : ''}</span>
+                <fieldset className="os-field os-field-full fabric-picker" disabled={resubmitting} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+                  <span>Fabric{resubmitting ? ' (Owner or Admin changes this on the Production page)' : ''}{inventoryLoading ? ' (loading…)' : ''}</span>
 
                   {(orderItem.fabrics || []).length ? (
                     <ul className="fabric-chosen">
@@ -5749,7 +5783,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                       ? `${orderItem.fabrics.length} fabric${orderItem.fabrics.length === 1 ? '' : 's'} on this garment`
                       : orderItem.fabricRequirement ? 'Inventory Manager to provide' : 'Left to Production or the Inventory Officer'}
                   </span>
-                </div>
+                </fieldset>
                 {/* Measurements used to sit here, once per garment. They are
                     one set for the whole order now, above the garment list. */}
                 <label className="os-field os-field-full">
@@ -5829,7 +5863,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
 
           {/* A Store Manager writes the sheet for the items on the invoice and
               cannot add garments the invoice never had. */}
-          {currentRole?.id !== 'store_manager' ? (
+          {currentRole?.id !== 'store_manager' && !resubmitting ? (
             <button className="os-add-item-btn" type="button" onClick={addItem}>
               <Plus size={16} strokeWidth={2} />
               Add more items
@@ -5842,7 +5876,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
               ? 'Saving…'
               : savedAndClean
                 ? 'Saved'
-                : editingSheet ? 'Save Changes' : 'Release Order Sheet to Production'}
+                : resubmitting ? 'Resubmit to Production' : editingSheet ? 'Save Changes' : 'Release Order Sheet to Production'}
           </button>
         </form>
 

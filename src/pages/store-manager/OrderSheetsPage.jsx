@@ -53,13 +53,15 @@ export default function StoreManagerOrderSheetsPage({ sentInvoices = [], onNavig
   // Correcting an order sheet is only safe while Production has not yet
   // handed it to anyone — past that point, a tailor is already working from
   // what is on it.
-  const mayEdit = (sheet) => sheet.status === 'Order Sheet Confirmed';
+  // A stopped one may be corrected too, and is then resubmitted.
+  const mayEdit = (sheet) => ['Order Sheet Confirmed', 'Stopped'].includes(sheet.status);
 
   const matchesFilter = (order) => filter === 'All'
     || (filter === 'Awaiting Tailor' && order.sheet.status === 'Order Sheet Confirmed')
     || (filter === 'Assigned' && order.sheet.status === 'Assigned')
     || (filter === 'In Progress' && order.sheet.status === 'In Progress')
-    || (filter === 'Ready for Collection' && ['Ready', 'Ready for Collection'].includes(order.sheet.status));
+    || (filter === 'Ready for Collection' && ['Ready', 'Ready for Collection'].includes(order.sheet.status))
+    || (filter === 'Stopped' && order.sheet.status === 'Stopped');
 
   const orderedAt = (order) => new Date(order.sheet.updatedAt || order.sheet.createdAt || order.createdAt || 0).getTime();
   const filtered = useMemo(() => sheets
@@ -96,7 +98,7 @@ export default function StoreManagerOrderSheetsPage({ sentInvoices = [], onNavig
     { Icon: CheckCircle, label: 'Ready for Collection', count: ready.length, tone: '#f0faf4', iconColor: '#2a7d4f' },
   ];
 
-  const filterTabs = ['All', 'Awaiting Tailor', 'Assigned', 'In Progress', 'Ready for Collection'];
+  const filterTabs = ['All', 'Awaiting Tailor', 'Assigned', 'In Progress', 'Ready for Collection', 'Stopped'];
 
   const itemsSummary = (sheet) => {
     const items = Array.isArray(sheet.items) && sheet.items.length ? sheet.items : [{ item: sheet.item }];
@@ -278,7 +280,7 @@ export default function StoreManagerOrderSheetsPage({ sentInvoices = [], onNavig
                             fontSize: 12, fontWeight: 600, background: '#fff', color: '#1a1611', cursor: 'pointer', fontFamily: 'inherit',
                           }}
                         >
-                          <Edit2 size={12} strokeWidth={1.8} /> Edit
+                          <Edit2 size={12} strokeWidth={1.8} /> {sheet.status === 'Stopped' ? 'Edit & Resubmit' : 'Edit'}
                         </button>
                       ) : null}
                       {mayDelete ? (
@@ -361,7 +363,7 @@ export default function StoreManagerOrderSheetsPage({ sentInvoices = [], onNavig
                         fontSize: 13, fontWeight: 600, background: '#fff', color: '#1a1611', cursor: 'pointer',
                       }}
                     >
-                      <Edit2 size={13} strokeWidth={1.8} /> Edit
+                      <Edit2 size={13} strokeWidth={1.8} /> {sheet.status === 'Stopped' ? 'Edit & Resubmit' : 'Edit'}
                     </button>
                   ) : null}
                 </div>

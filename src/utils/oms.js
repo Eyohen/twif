@@ -536,6 +536,11 @@ export const tailorPiecesOnJob = (job, tailorName) => {
 // "2 of 7 pieces assigned", for a garment made more than once.
 export const pieceShareLabel = (mine, total) => (asPieces(total) > 1 ? `${mine} of ${asPieces(total)} pieces assigned` : '');
 
+// A sheet Production was stopped on. Before it is resubmitted, and after, only
+// its correctable details may be changed (the server holds the same rule).
+export const wasStopped = (sheet) => sheet?.status === 'Stopped'
+  || (sheet?.status === 'Order Sheet Confirmed' && (sheet.productionLog || []).some((entry) => entry.action === 'Resubmitted to Production'));
+
 // When this tailor's own work on an order was marked ready — the latest of the
 // departments they hold on it — or null while any of them is still outstanding.
 // It is the tailor's finish time whatever the other departments, or the

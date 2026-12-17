@@ -140,3 +140,81 @@ Then('saving the sheet as Completed should be refused', async function () {
   await owner.dispose();
   expect((await sheetOf(this)).status).toBe('Ready');
 });
+
+const resubmit = async (world, role, extra = {}) => {
+  const sheet = await sheetOf(world);
+  const client = await world.api(role);
+  const response = await client.post(`${API_URL}/oms/jobs/${world.readyInvoice}/resubmit`, {
+    data: { items: sheet.items.map((item) => ({ departments: item.departments, departmentFields: item.departmentFields, ...extra })), ...extra },
+  });
+  const result = { status: response.status(), body: await response.json().catch(() => ({})) };
+  await client.dispose();
+  return result;
+};
+
+When('I open Edit & Resubmit for that order sheet', async function () {
+  await this.page.goto(this.rolePath('Order Sheets'));
+  await this.page.getByPlaceholder(/search/i).first().fill(this.readyInvoice);
+  await this.page.getByRole('button', { name: 'Edit & Resubmit' }).first().click();
+  await expect(this.page.getByRole('button', { name: 'Resubmit to Production' })).toBeVisible({ timeout: 20000 });
+});
+
+Then('the garment, quantity, delivery date and fabric should be locked', async function () {
+  const card = this.page.locator('.os-item-card').first();
+  await expect(card.getByLabel('Item / Garment')).toHaveAttribute('readonly', '');
+  await expect(card.getByLabel('No. of Pieces')).toHaveAttribute('readonly', '');
+  await expect(card.getByLabel('Delivery Date')).toHaveAttribute('readonly', '');
+  await expect(card.locator('fieldset.fabric-picker select')).toBeDisabled();
+});
+
+When('I correct the design notes and resubmit', async function () {
+  await this.page.locator('.os-item-card').first().getByLabel('Design Notes').fill('Corrected: peak lapel');
+  await this.page.getByRole('button', { name: 'Resubmit to Production' }).click();
+  await expect(this.page.getByText('sent to Production as a new job').first()).toBeVisible({ timeout: 20000 });
+});
+
+Then('the order should be back to Ready to Assign with the correction and no tailor', async function () {
+  const sheet = await sheetOf(this);
+  expect(sheet.status).toBe('Order Sheet Confirmed');
+  expect(sheet.items[0].designNotes).toBe('Corrected: peak lapel');
+  expect(sheet.items[0].tailors || []).toEqual([]);
+  expect(sheet.tailor).toBe('Unassigned');
+  expect(sheet.stoppedAt).toBeUndefined();
+  expect(sheet.productionLog.map((entry) => entry.action)).toEqual(['Production stopped', 'Resubmitted to Production']);
+});
+
+Then('the Production Manager should see it as Ready to Assign', async function () {
+  await this.signIn('Production Manager');
+  await this.page.goto(this.rolePath('Production'));
+  await this.page.getByPlaceholder(/search/i).first().fill(this.readyInvoice);
+  await expect(this.page.locator('.os-desktop-table tbody tr', { hasText: this.readyInvoice })).toContainText('Ready to Assign', { timeout: 20000 });
+});
+
+Given("a started order the Store Manager raised themselves", async function () {
+  const { raiseOrder } = await import('./department-ready.step.js');
+  await raiseOrder(this, { withOtherDepartment: false, raisedBy: 'Store Manager' });
+});
+
+Then('saving the stopped sheet directly as the Store Manager should be refused', async function () {
+  const client = await this.api('Store Manager');
+  const response = await client.patch(`${API_URL}/oms/tracking/order-sheet/${this.readyToken}`, { data: { designNotes: 'around the screen' } });
+  expect(response.status()).toBe(409);
+  await client.dispose();
+});
+
+When('the Store Manager resubmits it asking for a different garment, quantity and fabric', async function () {
+  this.beforeResubmit = await sheetOf(this);
+  const result = await resubmit(this, 'Store Manager', { item: 'Something else', pieces: 9, fabric: 'Silk', fabrics: [{ name: 'Silk', quantity: 5 }] });
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+});
+
+Then('the garment, quantity and fabric should be unchanged', async function () {
+  const sheet = await sheetOf(this);
+  const pick = (holder) => ({ item: holder.item, pieces: holder.pieces, fabric: holder.fabric, fabrics: holder.fabrics });
+  expect(pick(sheet.items[0])).toEqual(pick(this.beforeResubmit.items[0]));
+  expect(pick(sheet)).toEqual(pick(this.beforeResubmit));
+});
+
+Then(/^the (Store Manager|Production Manager) should be refused when resubmitting it with status (\d+)$/, async function (role, status) {
+  expect((await resubmit(this, role)).status).toBe(Number(status));
+});
