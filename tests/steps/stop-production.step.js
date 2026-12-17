@@ -195,6 +195,16 @@ Given("a started order the Store Manager raised themselves", async function () {
   await raiseOrder(this, { withOtherDepartment: false, raisedBy: 'Store Manager' });
 });
 
+When('the Production Manager assigns the resubmitted order to the tailor', async function () {
+  const manager = await this.api('Production Manager');
+  const response = await manager.patch(`${API_URL}/oms/jobs/${this.readyInvoice}/assignments`, {
+    data: { items: [{ index: 0, tailors: [ACCOUNTS.Tailor.name] }] },
+  });
+  expect(response.ok(), JSON.stringify(await response.json().catch(() => ({})))).toBe(true);
+  await manager.dispose();
+  expect((await sheetOf(this)).status).toBe('Assigned');
+});
+
 Then('saving the stopped sheet directly as the Store Manager should be refused', async function () {
   const client = await this.api('Store Manager');
   const response = await client.patch(`${API_URL}/oms/tracking/order-sheet/${this.readyToken}`, { data: { designNotes: 'around the screen' } });

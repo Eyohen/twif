@@ -71,6 +71,8 @@ Feature: Owner and Admin can stop production on an order
     When the Store Manager resubmits it asking for a different garment, quantity and fabric
     Then the garment, quantity and fabric should be unchanged
     And saving the stopped sheet directly as the Store Manager should be refused
+    When the Production Manager assigns the resubmitted order to the tailor
+    Then saving the stopped sheet directly as the Store Manager should be refused
 
   Scenario: Only a stopped order can be resubmitted, and not by Production
     Given an approved order whose only department is the tailor's, which the tailor has started
