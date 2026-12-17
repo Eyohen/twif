@@ -4,6 +4,7 @@ import { api } from '../../lib/api';
 import {
   LOG_PERIODS, periodWindow, previousWindow, withinWindow,
   worksOnJob, scoresForTailor, changeAgainst, changeLabel, todayIso, tailorFinishedAt, tailorDueDateOf, tailorTiming,
+  tailorPiecesOnItem, tailorPiecesOnJob, pieceShareLabel,
 } from '../../utils/oms';
 import { downloadCsv, csvStamp } from '../../utils/csv';
 import { TargetHistory } from '../../components/oms/TailorTargets';
@@ -13,7 +14,7 @@ import WeekLogDetails from '../../components/oms/WeekLogDetails';
 // tailor had been doing. This reads a period — week, month, quarter, year or a
 // range of your own — and reports it per tailor, and per department.
 
-const READY = ['Ready', 'Ready for Collection'];
+const READY = ['Ready', 'Ready for Collection', 'Completed'];
 
 const departmentsOf = (person = {}) => [...new Set([
   ...(Array.isArray(person.tailorDepartments) ? person.tailorDepartments : []),
@@ -33,13 +34,15 @@ const measure = (jobs, tailorName, tailorDepartments = []) => {
   // the list, so the figures always agree with the statuses shown beneath them.
   const finished = mine.filter((job) => READY.includes(job.status));
   const scores = finished.flatMap((job) => scoresForTailor(job, tailorName));
+  // Finished and in hand are counted in garment pieces, like the weekly target.
+  const pieces = (list) => list.reduce((sum, job) => sum + tailorPiecesOnJob(job, tailorName), 0);
   // Against the date Production gave this tailor for their own department.
   const dueFor = (job) => tailorDueDateOf(job, tailorName, tailorDepartments);
   const dated = finished.filter((job) => dueFor(job));
   const onTime = dated.filter((job) => (finishedAt(job) || new Date(job.updatedAt)) <= new Date(`${dueFor(job)}T23:59:59`));
   return {
-    finished: finished.length,
-    inHand: mine.length - finished.length,
+    finished: pieces(finished),
+    inHand: pieces(mine) - pieces(finished),
     // An unscored tailor is not a tailor who scored zero.
     average: scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null,
     scored: scores.length,
@@ -93,10 +96,11 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
   );
 
   const window = periodWindow(period === 'custom' && !from ? 'month' : period, from, to);
-  // Jobs are dated by their last movement, which for finished work is when it
-  // was marked ready.
-  const jobsInWindow = withinWindow(productionJobs, (job) => job.updatedAt, window);
-  const jobsBefore = withinWindow(productionJobs, (job) => job.updatedAt, previousWindow(window));
+  // Finished work is dated by the day it was marked ready, as the weekly target
+  // dates it; open work by its last movement.
+  const datedAt = (job) => job.readyAt || job.updatedAt;
+  const jobsInWindow = withinWindow(productionJobs, datedAt, window);
+  const jobsBefore = withinWindow(productionJobs, datedAt, previousWindow(window));
 
   const rows = tailors.map((person) => ({
     person,
@@ -119,7 +123,7 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
 
   const exportReport = () => downloadCsv(
     `twif-tailor-${mode}-${csvStamp()}.csv`,
-    ['Tailor', 'Department', 'Grade', 'Finished', 'Still in hand', 'Average score', 'Pieces scored', 'On time %'],
+    ['Tailor', 'Department', 'Grade', 'Finished', 'Still in hand', 'Average score', 'Scores given', 'On time %'],
     rows.map(({ person, now }) => [
       person.displayName, departmentLabel(person), person.tailorGrade || '',
       now.finished, now.inHand,
@@ -169,7 +173,7 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
           <Figure
             label="Average score"
             value={row?.now.average === null || row?.now.average === undefined ? '—' : `${row.now.average.toFixed(1)} / 10`}
-            detail={row?.now.scored ? `${row.now.scored} piece${row.now.scored === 1 ? '' : 's'} scored` : 'Nothing scored yet'}
+            detail={row?.now.scored ? `${row.now.scored} score${row.now.scored === 1 ? '' : 's'} given` : 'Nothing scored yet'}
             tone="blue"
           />
           <Figure
@@ -204,7 +208,12 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
                     <tr key={job.id || job.invoiceNumber}>
                       <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{job.invoiceNumber}</td>
                       <td>{job.customer}</td>
-                      <td>{job.item || '—'}</td>
+                      <td>{(job.items?.length ? job.items : [job])
+                        .filter((item) => !item.tailors?.length || item.tailors.includes(openTailor.displayName))
+                        .map((item) => {
+                          const share = pieceShareLabel(tailorPiecesOnItem(item, openTailor.displayName) || Number(item.pieces) || 1, item.pieces);
+                          return share ? `${item.item || 'Item'} (${share})` : item.item;
+                        }).filter(Boolean).join(', ') || job.item || '—'}</td>
                       <td>{job.status}</td>
                       <td>
                         {dueDate ? new Date(`${dueDate}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : 'Not set'}

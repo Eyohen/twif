@@ -194,3 +194,46 @@ Then('the pants should be saved with the seeded tailor and {int} pieces', async 
     expect(item.tailorAssignments).toEqual([expect.objectContaining({ tailor: ACCOUNTS.Tailor.name, department: this.mtDept, pieces, dueDate: inDays(6) })]);
   }).toPass({ timeout: 20000 });
 });
+
+const weekCounts = async (world) => {
+  const manager = await world.api('Production Manager');
+  const body = await (await manager.get(`${API_URL}/oms/tailor-targets`)).json();
+  await manager.dispose();
+  return new Map((body.data.tailors || []).map((row) => [row.name, row.completed]));
+};
+
+Given('the weekly completed counts are noted', async function () {
+  this.mtCounts = await weekCounts(this);
+});
+
+When('the Production Manager marks the pants order ready', async function () {
+  expect(this.attempt.status(), JSON.stringify(this.attemptBody)).toBe(200);
+  const manager = await this.api('Production Manager');
+  const response = await manager.patch(`${API_URL}/oms/tracking/order-sheet/${this.mtToken}`, { data: { status: 'Ready' } });
+  expect(response.ok(), JSON.stringify(await response.json().catch(() => ({})))).toBe(true);
+  await manager.dispose();
+});
+
+Then('the weekly completed counts should have risen by:', async function (table) {
+  const now = await weekCounts(this);
+  for (const row of table.hashes()) {
+    const name = this.mtTailors[row.tailor].name;
+    expect(now.get(name) - (this.mtCounts.get(name) || 0), row.tailor).toBe(Number(row.pieces));
+  }
+});
+
+Then("Segun's week details should read {int} of {int} pieces for that order", async function (mine, total) {
+  const client = await this.api('Tailor');
+  const body = await (await client.get(`${API_URL}/oms/tailor-targets/me/jobs`)).json();
+  await client.dispose();
+  const job = body.data.jobs.find((entry) => entry.invoiceNumber === this.mtInvoice);
+  expect(job, 'the finished order is not in the week').toBeTruthy();
+  expect(job.pieces).toBe(mine);
+  expect(job.items[0]).toEqual(expect.objectContaining({ pieces: total, myPieces: mine }));
+});
+
+Then("the week's pieces for that order should show on My Log", async function () {
+  const row = this.page.locator('tbody tr', { hasText: this.mtInvoice });
+  await expect(row).toContainText('2 of 7 pieces assigned', { timeout: 20000 });
+});
+

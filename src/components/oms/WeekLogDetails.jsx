@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
-import { useDepartments } from '../../utils/oms';
+import { pieceShareLabel, useDepartments } from '../../utils/oms';
 import { departmentConfig } from '../../config/departmentFields';
 import { weekRangeLabel } from './TailorTargets';
 
@@ -37,6 +37,8 @@ export default function WeekLogDetails({ weekStart, staffId, onClose }) {
 
   const label = (key) => departmentConfig(departments, key)?.label || key;
   const jobs = data?.jobs || [];
+  // One job for each garment piece, matching the week's figure.
+  const total = jobs.reduce((sum, job) => sum + (job.pieces || 1), 0);
 
   return (
     <div className="week-log-backdrop" onClick={onClose}>
@@ -44,7 +46,7 @@ export default function WeekLogDetails({ weekStart, staffId, onClose }) {
         <header>
           <div>
             <h3>Jobs completed</h3>
-            <p>{weekRangeLabel(weekStart)}{data ? ` · ${jobs.length} job${jobs.length === 1 ? '' : 's'}` : ''}</p>
+            <p>{weekRangeLabel(weekStart)}{data ? ` · ${total} job${total === 1 ? '' : 's'}` : ''}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close">×</button>
         </header>
@@ -60,7 +62,7 @@ export default function WeekLogDetails({ weekStart, staffId, onClose }) {
               </div>
               {job.items.map((line, index) => (
                 <div className="week-log-item" key={index}>
-                  <h4>{line.item || 'Item'}{line.pieces > 1 ? ` × ${line.pieces}` : ''}</h4>
+                  <h4>{line.item || 'Item'}{line.pieces > 1 ? ` × ${line.pieces} · ${pieceShareLabel(line.myPieces || line.pieces, line.pieces)}` : ''}</h4>
                   <dl>
                     <div><dt>Department</dt><dd>{line.departments.length ? line.departments.map((key) => (
                       <span key={key}>{label(key)}{line.departmentReadyAt[key] ? ` — marked ready ${when(line.departmentReadyAt[key])}` : ''}</span>

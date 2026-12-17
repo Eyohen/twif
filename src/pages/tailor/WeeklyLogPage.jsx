@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle, Clock, BarChart2, TrendingUp, Calendar, ChevronLeft, ChevronRight, HelpCircle, Award } from 'lucide-react';
 import { Status } from '../../components/oms/Common';
-import { worksOnJob, LOG_PERIODS, periodWindow, todayIso, tailorTiming } from '../../utils/oms';
+import { worksOnJob, LOG_PERIODS, periodWindow, todayIso, tailorTiming, tailorPiecesOnJob, pieceShareLabel } from '../../utils/oms';
 import { api } from '../../lib/api';
 import { MyTargetCard, TargetHistory, useMyTargetWeeks } from '../../components/oms/TailorTargets';
 import WeekLogDetails from '../../components/oms/WeekLogDetails';
@@ -80,7 +80,10 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
 
   const completedJobs = log || [];
   // Work still open is the tailor's current load whichever week is on screen.
-  const activeJobs = assignedJobs.filter((order) => order.status !== 'Ready');
+  const activeJobs = assignedJobs.filter((order) => !['Ready', 'Ready for Collection', 'Completed'].includes(order.status));
+  // Counted in garment pieces, the same as the weekly target.
+  const completedPieces = completedJobs.reduce((sum, job) => sum + (job.pieces || 1), 0);
+  const activePieces = activeJobs.reduce((sum, job) => sum + tailorPiecesOnJob(job, tailorName), 0);
 
   // When each job was finished and how long it took: from the order sheet being
   // raised to the day it was finished.
@@ -119,8 +122,8 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
   const bestWeek = Math.max(...weekBuckets.map((week) => week.jobs || 0));
 
   const summaryValues = {
-    completed: log === null ? '…' : completedJobs.length,
-    progress:  activeJobs.length,
+    completed: log === null ? '…' : completedPieces,
+    progress:  activePieces,
     avg:       taken.length ? `${averageDays.toFixed(1)} days` : '—',
     ontime:    withDueDate.length ? `${Math.round((onTime.length / withDueDate.length) * 100)}%` : '—',
   };
@@ -237,7 +240,7 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
             marginLeft: 'auto', background: '#1a1611', color: '#fff',
             borderRadius: 20, padding: '2px 10px', fontSize: 12, fontWeight: 700,
           }}>
-            {completedJobs.length}
+            {completedPieces}
           </span>
         </div>
 
@@ -276,7 +279,10 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
                       <td style={{ padding: '12px 14px', fontSize: 12, color: '#8a7a6a', fontFamily: 'monospace' }}>
                         {order.invoiceNumber || '—'}
                       </td>
-                      <td style={{ padding: '12px 14px', fontSize: 13, color: '#5a4e42' }}>{order.items.map((line) => line.item).filter(Boolean).join(', ')}</td>
+                      <td style={{ padding: '12px 14px', fontSize: 13, color: '#5a4e42' }}>{order.items.map((line) => {
+                        const share = pieceShareLabel(line.myPieces || line.pieces, line.pieces);
+                        return share ? `${line.item || 'Item'} (${share})` : line.item;
+                      }).filter(Boolean).join(', ')}</td>
                       <td style={{ padding: '12px 14px', fontSize: 13, color: '#8a7a6a' }}>
                         {new Date(order.completedAt || now).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                         {/* Against the date Production gave this tailor, not the customer's. */}

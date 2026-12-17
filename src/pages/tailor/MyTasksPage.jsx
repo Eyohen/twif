@@ -2,7 +2,7 @@ import { orderedMeasurementEntries } from '../../utils/measurements';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CheckSquare, Clock, User, Package, ArrowRight, Play, CheckCircle, ChevronDown, ChevronUp, Calendar, Ruler, Image, Scissors, Filter } from 'lucide-react';
-import { worksOnJob, useDepartments, tailorFinishedAt, scoresForTailor, fabricEntryLabel, fabricRequirementOf, tailorDueDateOf, tailorDueDateFor, tailorTiming } from '../../utils/oms';
+import { worksOnJob, useDepartments, tailorFinishedAt, scoresForTailor, fabricEntryLabel, fabricRequirementOf, tailorDueDateOf, tailorDueDateFor, tailorTiming, tailorPiecesOnItem, tailorPiecesOnJob, pieceShareLabel } from '../../utils/oms';
 import { departmentConfig } from '../../config/departmentFields';
 import JobCommentThread from '../../components/oms/JobCommentThread';
 import Pagination from '../../components/oms/Pagination';
@@ -207,9 +207,13 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
     })
     : allAssigned;
 
-  const inQueue = inPeriod.filter(j => getStatus(j) === 'in_queue').length;
-  const inProgress = inPeriod.filter(j => getStatus(j) === 'in_progress').length;
-  const ready = inPeriod.filter(j => getStatus(j) === 'ready').length;
+  // The figures count garment pieces, the same as the weekly target.
+  const piecesIn = (status) => inPeriod.filter((order) => getStatus(order) === status)
+    .reduce((sum, order) => sum + tailorPiecesOnJob(order, tailorName), 0);
+  const inQueue = piecesIn('in_queue');
+  const inProgress = piecesIn('in_progress');
+  const ready = piecesIn('ready');
+  const shareOf = (item) => pieceShareLabel(tailorPiecesOnItem(item, tailorName) || Number(item.pieces) || 1, item.pieces);
 
   const FILTER_STATUS = { 'In Queue': 'in_queue', 'In Progress': 'in_progress', Ready: 'ready' };
   const assignedJobs = filter === 'All tasks'
@@ -364,10 +368,8 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                         : 'Ask your production manager'}
                       {/* How many of an item's pieces this tailor was given, where it was shared. */}
                       {(() => {
-                        const shares = (scopedItems.length ? scopedItems : []).flatMap((item) => (Array.isArray(item.tailorAssignments) ? item.tailorAssignments : [])
-                          .filter((line) => line.tailor === tailorName).map((line) => ({ pieces: Number(line.pieces) || 0, of: Number(item.pieces) || 1 })));
-                        if (!shares.length || shares.every((share) => share.of === 1)) return null;
-                        return ` · Your pieces: ${shares.map((share) => `${share.pieces} of ${share.of}`).join(', ')}`;
+                        const shares = scopedItems.map(shareOf).filter(Boolean);
+                        return shares.length ? ` · ${shares.join(', ')}` : null;
                       })()}
                     </span>
                   </div>
@@ -420,7 +422,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                   { icon: Scissors, label: 'Fabric', value: orderFabricLabel || 'Not specified' },
                   { icon: Ruler, label: 'Measurements', value: order.measurements ? 'Included' : 'Not taken' },
                   { icon: Image, label: 'Ref Images', value: `${styleImages.length} ${styleImages.length === 1 ? 'Photo' : 'Photos'}` },
-                  { icon: User, label: 'Pieces', value: order.pieces || 1 },
+                  { icon: User, label: 'Your Pieces', value: tailorPiecesOnJob(order, tailorName) },
                 ].map(({ icon: Icon, label, value }, i) => (
                   <div key={label} style={{
                     padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 8,
@@ -470,7 +472,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                           <div>
                             <strong>{line.item || 'Unnamed item'}</strong>
                             <small>
-                              {Number(line.pieces) || 1} {(Number(line.pieces) || 1) === 1 ? 'piece' : 'pieces'}
+                              {shareOf(line) || '1 piece'}
                               {fabricLabelFor(line) ? ` · ${fabricLabelFor(line)}` : ''}
                             </small>
                             {line.measurements ? <small className="job-item-note">Measurements: {line.measurements}</small> : null}
@@ -518,6 +520,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                             <h4 style={{ margin: '0 0 8px', fontSize: 12, color: '#5a4e42', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Product Details</h4>
                             <ul style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 13, color: '#5a4e42' }}>
                               {item.item && <li style={{ marginBottom: 4 }}>Style: {item.item}</li>}
+                              {shareOf(item) && <li style={{ marginBottom: 4 }}>Quantity: {item.pieces} ({shareOf(item)})</li>}
                               {item.designNotes && <li style={{ marginBottom: 4 }}>{item.designNotes}</li>}
                               {!item.item && !item.designNotes && <li style={{ color: '#b0a090' }}>No additional details</li>}
                             </ul>

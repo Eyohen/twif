@@ -19,7 +19,9 @@ const figures = async (page) => {
   const banner = Number((await page.locator('.target-card strong').innerText()).split('/')[0]);
   const kpi = Number(await page.locator('.os-kpi-row').first().locator('strong').first().innerText());
   const badge = Number(await page.locator('.os-card-head', { hasText: 'Jobs completed' }).locator('span').last().innerText());
-  const rows = await page.locator('.os-card', { hasText: 'Jobs completed' }).locator('tbody tr').count();
+  // The list has a row for each order; what it adds up to is the pieces on them.
+  const items = await page.locator('.os-card', { hasText: 'Jobs completed' }).locator('tbody tr td:nth-child(3)').allInnerTexts();
+  const rows = items.flatMap((cell) => cell.split(', ')).reduce((sum, part) => sum + Number(part.match(/\((\d+) of \d+ pieces/)?.[1] || 1), 0);
   const chart = Number(await page.locator('div', { hasText: /^Week shown/ }).last().locator('strong').innerText());
   return { banner, kpi, badge, rows, chart };
 };

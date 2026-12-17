@@ -505,6 +505,37 @@ export const worksOnJob = (job, tailorName) => (
   Boolean(tailorName) && jobTailors(job).includes(tailorName)
 );
 
+// Work is counted in garment pieces, not orders. These read a job the way the
+// server does (utils/tailorTargets.js there), so the figures agree with it.
+const asPieces = (value) => Math.max(1, Math.floor(Number(value) || 1));
+
+// A tailor's own share of one garment: added up within a department but not
+// across them, since a suit's jacket and trouser work are on the same pieces.
+export const tailorPiecesOnItem = (item, tailorName) => {
+  const shares = Array.isArray(item?.tailorAssignments) ? item.tailorAssignments : [];
+  if (shares.length) {
+    const byDepartment = new Map();
+    shares.filter((line) => line.tailor === tailorName).forEach((line) => {
+      byDepartment.set(line.department, (byDepartment.get(line.department) || 0) + asPieces(line.pieces));
+    });
+    return byDepartment.size ? Math.max(...byDepartment.values()) : 0;
+  }
+  return Array.isArray(item?.tailors) && item.tailors.includes(tailorName) ? asPieces(item.pieces) : 0;
+};
+
+export const tailorPiecesOnJob = (job, tailorName) => {
+  const items = Array.isArray(job?.items) ? job.items : [];
+  const named = items.reduce((sum, item) => sum + tailorPiecesOnItem(item, tailorName), 0);
+  if (named) return named;
+  if (!worksOnJob(job, tailorName)) return 0;
+  if (!items.length) return asPieces(job.pieces);
+  return items.filter((item) => !item.tailors?.length && !item.tailorAssignments?.length)
+    .reduce((sum, item) => sum + asPieces(item.pieces), 0);
+};
+
+// "2 of 7 pieces assigned", for a garment made more than once.
+export const pieceShareLabel = (mine, total) => (asPieces(total) > 1 ? `${mine} of ${asPieces(total)} pieces assigned` : '');
+
 // When this tailor's own work on an order was marked ready — the latest of the
 // departments they hold on it — or null while any of them is still outstanding.
 // It is the tailor's finish time whatever the other departments, or the

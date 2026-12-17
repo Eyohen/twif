@@ -17,6 +17,10 @@ const listed = async (page) => {
   const cells = await rows.evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.innerText.trim())));
   return cells.filter((row) => row.length > 1);
 };
+// The figures count garment pieces. A row is an order; its Garment cell says how
+// many of each garment's pieces are this tailor's where there is more than one.
+const piecesIn = (rows) => rows.flatMap((row) => row[2].split(', '))
+  .reduce((sum, part) => sum + Number(part.match(/\((\d+) of \d+ pieces/)?.[1] || 1), 0);
 const figure = async (page, label) => {
   const box = page.locator('.tailor-figure', { hasText: label }).first();
   return Number((await box.locator('strong').innerText()).trim());
@@ -24,13 +28,11 @@ const figure = async (page, label) => {
 
 Then('the Finished figure should equal the number of Ready orders listed', async function () {
   const rows = await listed(this.page);
-  const ready = rows.filter((row) => /^Ready/.test(row[3])).length;
-  expect(await figure(this.page, 'Finished')).toBe(ready);
+  expect(await figure(this.page, 'Finished')).toBe(piecesIn(rows.filter((row) => /^(Ready|Completed)/.test(row[3]))));
 });
 Then('the Still in hand figure should equal the number of other orders listed', async function () {
   const rows = await listed(this.page);
-  const other = rows.filter((row) => !/^Ready/.test(row[3])).length;
-  expect(await figure(this.page, 'Still in hand')).toBe(other);
+  expect(await figure(this.page, 'Still in hand')).toBe(piecesIn(rows.filter((row) => !/^(Ready|Completed)/.test(row[3]))));
 });
 Then('at least one order should be listed in progress', async function () {
   const rows = await listed(this.page);

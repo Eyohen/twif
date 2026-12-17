@@ -91,7 +91,7 @@ Feature: An item's pieces can be shared among several tailors
     And Segun marks their pieces ready
     And I am signed in as the Tailor
     When I open the My Tasks page
-    Then the pants task should show "Your pieces: 4 of 10"
+    Then the pants task should show "4 of 10 pieces assigned"
     And the pants task should read "Delayed"
 
   Scenario: The job sheet has no general due date and shows the total assigned
@@ -106,3 +106,21 @@ Feature: An item's pieces can be shared among several tailors
     And nothing should have been assigned
     When I give that tailor 4 pieces and save
     Then the pants should be saved with the seeded tailor and 4 pieces
+
+  Scenario: A tailor is credited with the pieces they made, not one per order
+    Given an approved order for 7 pairs of pants in the tailor's department
+    And the weekly completed counts are noted
+    When the Production Manager assigns the pants as follows:
+      | tailor | pieces | due in days |
+      | Segun  | 2      | 4           |
+      | Second | 5      | 5           |
+    And the Production Manager marks the pants order ready
+    Then the weekly completed counts should have risen by:
+      | tailor | pieces |
+      | Segun  | 2      |
+      | Second | 5      |
+    And Segun's week details should read 2 of 7 pieces for that order
+    When I am signed in as the Tailor
+    And I open the My Log page
+    Then the week's pieces for that order should show on My Log
+
