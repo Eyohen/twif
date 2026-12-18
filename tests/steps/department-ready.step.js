@@ -11,9 +11,9 @@ const readOrder = async (world) => {
   return (body?.data?.invoices || []).find((invoice) => invoice.invoiceNumber === world.readyInvoice);
 };
 
-export async function raiseOrder(world, { withOtherDepartment, noEmail = false, raisedBy = null }) {
+export async function raiseOrder(world, { withOtherDepartment, noEmail = false, raisedBy = null, pieces = 1 }) {
   const stamp = Date.now().toString().slice(-6);
-  const invoiceNumber = `INVRDY${stamp}`;
+  const invoiceNumber = `INVRDY${stamp}${Math.floor(Math.random() * 90 + 10)}`;
   const customer = `Ready Customer ${stamp}`;
   const client = await world.api();
 
@@ -49,7 +49,7 @@ export async function raiseOrder(world, { withOtherDepartment, noEmail = false, 
         item: 'Ready test suit', customer, measurements: 'Chest 40, Waist 34',
         delivery: new Date(Date.now() + 12096e5).toISOString().slice(0, 10),
         items: [{
-          item: 'Ready test suit', pieces: 1,
+          item: 'Ready test suit', pieces,
           delivery: new Date(Date.now() + 12096e5).toISOString().slice(0, 10),
           departments: chosen.map((department) => department.key),
           departmentFields: Object.fromEntries(chosen.map((department) => [department.key, required(department)])),
@@ -144,6 +144,10 @@ Then('the order button should read {string}', async function (label) {
 });
 
 When('the Production Manager confirms the order as ready', async function () {
+  // A job is only Ready once its tailor has finished; one who already has is not asked twice.
+  const tailor = await this.api('Tailor');
+  await tailor.patch(`${API_URL}/oms/tracking/order-sheet/${this.readyToken}`, { data: { status: 'Ready' } });
+  await tailor.dispose();
   const client = await this.api('Production Manager');
   const response = await client.patch(`${API_URL}/oms/tracking/order-sheet/${this.readyToken}`, { data: { status: 'Ready' } });
   expect(response.ok(), JSON.stringify(await response.json().catch(() => ({})))).toBe(true);

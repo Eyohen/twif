@@ -48,7 +48,7 @@ import {
   openDocumentTab, presentInvoiceDocument, downloadInvoicePdf as saveInvoicePdf, PENDING_APPROVAL_MARK,
   useStores,
   useDepartments,
-  daysUntilDue, dueDateLabel, isFinishedStatus, isOrder, departmentReadiness,
+  daysUntilDue, dueDateLabel, isFinishedStatus, isOrder, readyBlockReason,
   paymentsAwaitingReview, paymentReviewLabel, reviewPayment, clarifyPayment, hasFlaggedPayment,
 } from './utils/oms';
 import { startVisiblePolling } from './utils/polling';
@@ -63,6 +63,7 @@ import ReportPeriodFilter, { reportRange, REPORT_PERIODS } from './components/om
 import DiscountApprovalPanel from './components/oms/DiscountApprovalPanel';
 import PeriodFilter, { ALL_TIME, DEFAULT_PERIODS, periodsWithAllTime, initialCustomRange } from './components/oms/PeriodFilter';
 import { TailorTargetBoard } from './components/oms/TailorTargets';
+import { deleteDraftsOf, purgeStaleDrafts } from './utils/sheetDrafts';
 import useSheetDraft from './hooks/useSheetDraft';
 import TailorTargetPage from './pages/production/TailorTargetPage';
 
@@ -93,6 +94,7 @@ const viewSlug = (value = '') => String(value || '').toLowerCase().replaceAll('&
 // and used. Stored alongside the session so it survives a reload or a device
 // being locked overnight.
 const IDLE_LIMIT_MS = 8 * 60 * 60 * 1000;
+const draftOwnerOf = (role) => role?.staffId || role?.phone || role?.name || role?.id || 'staff';
 const LAST_ACTIVE_KEY = 'twif_oms_last_active';
 
 const readLastActive = () => {
@@ -4751,7 +4753,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
   const [savedAndClean, setSavedAndClean] = useState(false);
   // What is typed is kept on this device until the sheet is saved.
   const draft = useSheetDraft({
-    owner: currentRole?.phone || currentRole?.name || currentRole?.id || 'staff',
+    owner: draftOwnerOf(currentRole),
     form: sheetForm,
     setForm: setSheetForm,
     enabled: !editingInvoiceNumber && !editingSheet && !savedAndClean,
@@ -6087,7 +6089,7 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
             <span>{(item.tailors || []).length ? `${item.tailors.length} tailor${item.tailors.length === 1 ? '' : 's'} assigned` : 'Nobody assigned yet'}</span>
           </header>
           {assignmentsLocked ? (
-            <div className="production-assignment-lock">Fabric and tailor assignments are locked because production has started.</div>
+            <div className="production-assignment-lock">This job has been marked Ready, so its assignments can no longer be changed.</div>
           ) : null}
           {/* The customer's delivery date is the shop's business. Each tailor works to a
               date Production sets for them, which is not held to it and can fall
@@ -7204,6 +7206,13 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
   const hasTailor = Boolean(jobModal?.tailor) && jobModal.tailor !== 'Unassigned';
   const startedJob = ['In Progress', 'Ready', 'Ready for Collection'].includes(jobModal?.status);
   const completedJob = ['Ready', 'Ready for Collection'].includes(jobModal?.status);
+  // A finished job is the record of what was made. Only an Owner or Admin may
+  // correct it; the server refuses the Production Manager too.
+  const closedToMe = completedJob && !canOverrideHold;
+  const notReadyBecause = jobModal && !completedJob
+    ? readyBlockReason(jobModal, (key) => departmentConfig(departments, key)?.label || key)
+    : '';
+  const mayMarkReady = jobModal?.status === 'In Progress' && !notReadyBecause;
 
   return (
     <div className="os-page">
@@ -7737,6 +7746,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                       tailorsStatus={tailorsStatus}
                       onReloadTailors={loadTailors}
                       departments={departments}
+                      assignmentsLocked={closedToMe}
                       // Fabric remains selectable while production is under
                       // way and locks only after completion. A fabric already
                       // allocated from stock is independently protected.
@@ -7780,6 +7790,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                             <label className="os-field">
                               <span style={{ fontSize: 10.5 }}>Instructions for {config?.label || departmentKey}</span>
                               <textarea
+                                readOnly={closedToMe}
                                 value={item.departmentNotes?.[departmentKey] || ''}
                                 onChange={(event) => updateItemDepartmentNote(index, departmentKey, event.target.value)}
                                 placeholder="Instructions for the tailor working this department..."
@@ -7982,6 +7993,11 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                   ))}
                 </div>
               ) : null}
+              {notReadyBecause && jobModal.status === 'In Progress' ? (
+                <p data-testid="not-ready-reason" style={{ margin: 0, padding: '8px 12px', fontSize: 12.5, color: '#7a6030', background: '#fffbf0', border: '1px solid #e8d9a0', borderRadius: 8 }}>
+                  Not ready yet. {notReadyBecause}.
+                </p>
+              ) : null}
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 {/* Starting work needs a tailor, and starting it allocates the
                     fabric — Production shouldn't have to do that as a separate
@@ -8013,10 +8029,10 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                     collect, so it asks first rather than firing on one tap. */}
                 <button
                   type="button"
-                  disabled={jobModal.status !== 'In Progress'}
-                  title={jobModal.status !== 'In Progress' && jobModal.status !== 'Ready' ? 'Set the job In Progress first' : undefined}
+                  disabled={!mayMarkReady}
+                  title={jobModal.status !== 'In Progress' && !completedJob ? 'Set the job In Progress first' : notReadyBecause || undefined}
                   onClick={() => setConfirmReady(jobModal)}
-                  style={{ flex: 1, padding: '10px 14px', border: 'none', borderRadius: 8, background: jobModal.status === 'Ready' ? '#f0faf4' : jobModal.status === 'In Progress' ? '#1a1611' : '#e6e1d9', color: jobModal.status === 'Ready' ? '#2a7d4f' : jobModal.status === 'In Progress' ? '#fff' : '#a39a8c', fontSize: 13, fontWeight: 700, cursor: jobModal.status === 'In Progress' ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                  style={{ flex: 1, padding: '10px 14px', border: 'none', borderRadius: 8, background: jobModal.status === 'Ready' ? '#f0faf4' : mayMarkReady ? '#1a1611' : '#e6e1d9', color: jobModal.status === 'Ready' ? '#2a7d4f' : mayMarkReady ? '#fff' : '#a39a8c', fontSize: 13, fontWeight: 700, cursor: mayMarkReady ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                 >
                   {jobModal.status === 'Ready' ? <><CheckCircle size={14} /> Ready for Collection</> : 'Mark Order as Ready'}
                 </button>
@@ -8053,12 +8069,6 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
             <p>
               {confirmReady.customer}&apos;s {confirmReady.item || 'order'} ({confirmReady.invoiceNumber}) will be
               marked ready for collection, and the store will be notified to contact the customer.
-              {(() => {
-                const { total, ready } = departmentReadiness(confirmReady);
-                return total > ready
-                  ? ` Only ${ready} of ${total} departments have been marked ready by their tailors.`
-                  : '';
-              })()}
             </p>
             <footer>
               <button type="button" className="confirm-cancel" onClick={() => setConfirmReady(null)}>No, go back</button>
@@ -10348,7 +10358,7 @@ function renderView(activeView, role, viewProps = {}) {
   if (activeView === 'Memberships') return <MembershipsPage />;
   if (activeView === 'Shopify Orders') return <ShopifyOrdersPage canSync={role === 'owner'} />;
   if (activeView === 'Shopify Sync' && role === 'owner') return <ShopifySyncPage />;
-  if (activeView === 'Settings') return <SettingsPage onLogout={viewProps.onLogout} />;
+  if (activeView === 'Settings') return <SettingsPage onLogout={viewProps.onSignOut} />;
   if (activeView === 'Reports') return <ReportsView role={role} />;
   if (activeView === 'My Tasks') return <MyTasksPage currentRole={viewProps.currentRole} productionJobs={viewProps.productionJobs} onUpdateJob={viewProps.onUpdateJob} />;
   if (activeView === 'My Log') return <WeeklyLogPage currentRole={viewProps.currentRole} productionJobs={viewProps.productionJobs} />;
@@ -10838,6 +10848,12 @@ function App() {
     navigate('/login', { replace: true });
   };
 
+  const signOut = async () => {
+    await deleteDraftsOf(draftOwnerOf(currentRole));
+    handleLogout();
+  };
+  useEffect(() => { purgeStaleDrafts(); }, []);
+
   // The server refuses every request from a deactivated account. The API layer
   // reports it, and the session ends here so they land on the login screen with
   // the reason instead of staying in a screen where nothing works.
@@ -10972,7 +10988,7 @@ function App() {
           <button type="button" className="sidebar-logout sidebar-changepin" onClick={() => setChangingPin(true)}>
             Change PIN
           </button>
-          <button type="button" className="sidebar-logout" onClick={() => handleLogout()}>
+          <button type="button" className="sidebar-logout" onClick={signOut}>
             Logout
           </button>
         </div>
@@ -11058,6 +11074,7 @@ function App() {
                 onOverrideHold: overrideProductionHold,
                 releasePercent,
                 onLogout: handleLogout,
+                onSignOut: signOut,
               })}
             />
           ))}

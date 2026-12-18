@@ -6,6 +6,7 @@ Feature: A long order sheet is not lost
     Given a twelve item invoice ready for an order sheet
     And I am signed in as the Store Manager
     When I fill in all twelve garments
+    And a moment passes
     And I reload the page
     And I continue the unsaved order sheet
     Then all twelve garments should still be filled in
@@ -30,3 +31,11 @@ Feature: A long order sheet is not lost
     And I add two phone photos to every garment
     And I release the order sheet
     Then the order sheet should be saved with twelve garments
+
+  Scenario: Signing out on purpose removes the draft from the device
+    Given a twelve item invoice ready for an order sheet
+    And I am signed in as the Store Manager
+    When I fill in all twelve garments
+    And I sign out
+    And I sign in again as the Store Manager
+    Then there should be no unsaved order sheet for it

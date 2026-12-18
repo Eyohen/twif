@@ -36,6 +36,10 @@ When('I fill in all twelve garments', async function () {
   }
 });
 
+When('a moment passes', async function () {
+  await this.page.waitForTimeout(1200);
+});
+
 When('I continue the unsaved order sheet', async function () {
   await this.page.goto(this.rolePath('Order Sheet'));
   await this.page.getByTestId('sheet-draft').filter({ hasText: this.draftInvoice }).getByRole('button', { name: 'Continue' }).click();
@@ -90,4 +94,16 @@ Then('the order sheet should be saved with twelve garments', async function () {
   await client.dispose();
   const invoice = body.data.invoice || body.data;
   expect(invoice.orderSheet.items).toHaveLength(COUNT);
+});
+
+When('I sign out', async function () {
+  await this.page.waitForTimeout(800);
+  await this.page.getByRole('button', { name: 'Logout' }).click();
+});
+
+Then('there should be no unsaved order sheet for it', async function () {
+  await this.page.goto(this.rolePath('Order Sheet'));
+  await expect(this.page.locator('select').first()).toBeVisible();
+  await this.page.waitForTimeout(1500);
+  await expect(this.page.getByTestId('sheet-draft').filter({ hasText: this.draftInvoice })).toHaveCount(0);
 });

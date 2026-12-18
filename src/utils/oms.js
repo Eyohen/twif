@@ -533,6 +533,34 @@ export const tailorPiecesOnJob = (job, tailorName) => {
     .reduce((sum, item) => sum + asPieces(item.pieces), 0);
 };
 
+// Why a job cannot be marked Ready yet, or ''. The server holds the same rule
+// (readyBlockReason in routes/oms.routes.js); this is what the screen says.
+export const readyBlockReason = (job, departmentName = (key) => key) => {
+  const hasItems = Array.isArray(job?.items) && job.items.length > 0;
+  const problems = [];
+  (hasItems ? job.items : [job || {}]).forEach((item, index) => {
+    const label = item.item || `Item ${index + 1}`;
+    const pieces = asPieces(item.pieces);
+    const departments = Array.isArray(item.departments) ? item.departments : [];
+    const shares = Array.isArray(item.tailorAssignments) ? item.tailorAssignments : [];
+    if (shares.length) {
+      (departments.length ? departments : [...new Set(shares.map((line) => line.department))]).forEach((department) => {
+        const assigned = shares.filter((line) => line.department === department).reduce((sum, line) => sum + (Number(line.pieces) || 0), 0);
+        if (assigned < pieces) problems.push(`${label} (${departmentName(department)}): ${assigned} of ${pieces} pieces assigned`);
+      });
+      const waiting = [...new Set(shares.filter((line) => !item.departmentReady?.[line.department]).map((line) => line.tailor))]
+        .filter((tailor) => !item.tailorReadyAt?.[tailor]);
+      if (waiting.length) problems.push(`${label}: ${waiting.join(', ')} ${waiting.length === 1 ? 'has' : 'have'} not marked their work ready`);
+      return;
+    }
+    const named = (item.tailors || []).length || (!hasItems && job?.tailor && job.tailor !== 'Unassigned');
+    if (!named) { problems.push(`${label}: no tailor assigned`); return; }
+    const waiting = departments.filter((department) => !item.departmentReady?.[department]);
+    if (waiting.length) problems.push(`${label}: ${waiting.map(departmentName).join(', ')} not marked ready by the tailor`);
+  });
+  return problems.join('; ');
+};
+
 // "2 of 7 pieces assigned", for a garment made more than once.
 export const pieceShareLabel = (mine, total) => (asPieces(total) > 1 ? `${mine} of ${asPieces(total)} pieces assigned` : '');
 

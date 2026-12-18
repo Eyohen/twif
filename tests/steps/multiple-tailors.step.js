@@ -208,6 +208,12 @@ Given('the weekly completed counts are noted', async function () {
 
 When('the Production Manager marks the pants order ready', async function () {
   expect(this.attempt.status(), JSON.stringify(this.attemptBody)).toBe(200);
+  // Every tailor given work finishes it first; one who already has is not asked twice.
+  for (const label of Object.keys(this.mtTailors)) {
+    const tailor = await login(this.mtTailors[label].phone, this.mtTailors[label].pin);
+    await tailor.patch(`${API_URL}/oms/tracking/order-sheet/${this.mtToken}`, { data: { status: 'Ready' } });
+    await tailor.dispose();
+  }
   const manager = await this.api('Production Manager');
   const response = await manager.patch(`${API_URL}/oms/tracking/order-sheet/${this.mtToken}`, { data: { status: 'Ready' } });
   expect(response.ok(), JSON.stringify(await response.json().catch(() => ({})))).toBe(true);

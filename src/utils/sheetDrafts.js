@@ -46,4 +46,14 @@ export const listDrafts = async (owner) => {
   return all.filter((draft) => draft.owner === owner && !stale.includes(draft)).sort((a, b) => b.savedAt - a.savedAt);
 };
 
+// Signing out on purpose takes this person's drafts off the device; a timeout or
+// an ended session keeps them, which is what they are for.
+export const deleteDraftsOf = async (owner) => {
+  const mine = await listDrafts(owner);
+  await Promise.all(mine.map((draft) => deleteDraft(owner, draft.invoiceNumber)));
+};
+
+// Run when the app starts, so old drafts go even if nobody opens the form again.
+export const purgeStaleDrafts = () => listDrafts(null);
+
 export const readDraft = async (owner, invoiceNumber) => (await listDrafts(owner)).find((draft) => draft.invoiceNumber === invoiceNumber) || null;

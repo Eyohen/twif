@@ -273,10 +273,15 @@ Then('the job should be in progress', async function () {
 
 When('the Production Manager marks the job ready', async function () {
   const invoice = await fetchInvoice(this, this.invoiceNumber);
+  // The tailor finishes their work first; only then may the job be marked Ready.
+  const tailor = await this.api('Tailor');
+  await tailor.patch(`${API_URL}/oms/tracking/order-sheet/${invoice.trackingToken}`, { data: { status: 'Ready' } });
+  await tailor.dispose();
   const client = await this.api('Production Manager');
   const response = await client.patch(`${API_URL}/oms/tracking/order-sheet/${invoice.trackingToken}`, { data: { status: 'Ready' } });
+  const body = await response.json().catch(() => ({}));
   await client.dispose();
-  expect(response.status(), 'the Production Manager could not mark the job ready').toBe(200);
+  expect(response.status(), `the Production Manager could not mark the job ready: ${JSON.stringify(body)}`).toBe(200);
 });
 
 Then('the job should be ready for collection', async function () {

@@ -10044,7 +10044,7 @@ tbody tr td { border-bottom: 1px solid #f0ece6; }
 .confirm-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 900;
+  z-index: 2100; /* above the job window (2000), which it is asked from */
   display: grid;
   place-items: center;
   padding: 20px;

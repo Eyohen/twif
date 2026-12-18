@@ -20,6 +20,10 @@ const post = async (world, role, path, data = {}) => {
 
 Given('a Ready order whose customer has no email address', async function () {
   await raiseOrder(this, { withOtherDepartment: false, noEmail: true });
+  const tailor = await this.api('Tailor');
+  const finished = await tailor.patch(`${API_URL}/oms/tracking/order-sheet/${this.readyToken}`, { data: { status: 'Ready' } });
+  expect(finished.ok(), JSON.stringify(await finished.json().catch(() => ({})))).toBe(true);
+  await tailor.dispose();
   const pm = await this.api('Production Manager');
   const ready = await pm.patch(`${API_URL}/oms/tracking/order-sheet/${this.readyToken}`, { data: { status: 'Ready' } });
   expect(ready.ok(), JSON.stringify(await ready.json().catch(() => ({})))).toBe(true);

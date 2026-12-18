@@ -119,7 +119,8 @@ Then('stopping production should be refused as not in production', async functio
 });
 
 Then('saving the sheet with a made-up collection record should change nothing', async function () {
-  const pm = await this.api('Production Manager');
+  // An Owner: the Production Manager is refused outright once a job is Ready.
+  const pm = await this.api('Owner');
   const response = await pm.patch(`${API_URL}/oms/tracking/order-sheet/${this.readyToken}`, {
     data: { collectedAt: '2020-01-01T00:00:00Z', collectedBy: 'Nobody', collectionNotifiedAt: '2020-01-01T00:00:00Z', collectionLog: [{ action: 'Collected', by: 'Nobody' }], stoppedBy: 'Nobody' },
   });

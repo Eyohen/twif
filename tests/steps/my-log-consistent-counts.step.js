@@ -6,6 +6,9 @@ import { raiseOrder } from './department-ready.step.js';
 Given('a second approved order is finished the same way', async function () {
   this.firstFinished = { invoice: this.readyInvoice, customer: this.readyCustomer };
   await raiseOrder(this, { withOtherDepartment: false });
+  const tailor = await this.api('Tailor');
+  await tailor.patch(`${API_URL}/oms/tracking/order-sheet/${this.readyToken}`, { data: { status: 'Ready' } });
+  await tailor.dispose();
   const manager = await this.api('Production Manager');
   const response = await manager.patch(`${API_URL}/oms/tracking/order-sheet/${this.readyToken}`, { data: { status: 'Ready' } });
   expect(response.ok(), JSON.stringify(await response.json().catch(() => ({})))).toBe(true);
