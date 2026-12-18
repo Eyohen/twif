@@ -64,7 +64,8 @@ import DiscountApprovalPanel from './components/oms/DiscountApprovalPanel';
 import PeriodFilter, { ALL_TIME, DEFAULT_PERIODS, periodsWithAllTime, initialCustomRange } from './components/oms/PeriodFilter';
 import { TailorTargetBoard } from './components/oms/TailorTargets';
 import { deleteDraftsOf, purgeStaleDrafts } from './utils/sheetDrafts';
-import { fetchStyleImages, mergeStyleImages, useWithStyleImages } from './utils/styleImages';
+import PushToggle from './components/oms/PushToggle';
+import { displayPictures, fetchStyleImages, mergeStyleImages, useWithStyleImages } from './utils/styleImages';
 import useSheetDraft from './hooks/useSheetDraft';
 import TailorTargetPage from './pages/production/TailorTargetPage';
 
@@ -5854,10 +5855,10 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                   <span className="os-field-label">Style Images <em>(up to 5 — the Tailor sees these on the job sheet)</em></span>
                   <div className="os-image-grid">
                     {orderItem.styleImages.map((image, imageIndex) => (
-                      <label key={`style-image-${index}-${imageIndex}`} className={`os-image-slot ${image?.dataUrl ? 'os-image-slot-filled' : ''}`}>
-                        {image?.dataUrl ? (
+                      <label key={`style-image-${index}-${imageIndex}`} className={`os-image-slot ${image?.dataUrl || image?.url ? 'os-image-slot-filled' : ''}`}>
+                        {image?.dataUrl || image?.url ? (
                           <>
-                            <img src={image.dataUrl} alt={`Style reference ${imageIndex + 1}`} />
+                            <img src={image.dataUrl || image.url} alt={`Style reference ${imageIndex + 1}`} />
                             <button
                               type="button"
                               className="os-image-remove"
@@ -7735,7 +7736,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                 return (hasRealItems ? jobModal.items : [jobModal]).map((item, index, list) => {
                 const itemIndex = hasRealItems ? index : undefined;
                 const itemAllocated = itemFabricAllocated(itemIndex);
-                const itemImages = Array.isArray(item.styleImages) ? item.styleImages : [];
+                const itemImages = displayPictures(item.styleImages);
                 return (
                   <div key={`${item.item}-${index}`} style={{ border: '1px solid #eee5da', borderRadius: 8, padding: '12px 14px', display: 'grid', gap: 10 }}>
                     {list.length > 1 ? (
@@ -9895,6 +9896,7 @@ function NotificationPanel({ role, currentRole, onNavigate }) {
       <SectionHeader eyebrow="Inbox" title="Notifications">
         {items.some((item) => !item.isRead) ? <button type="button" onClick={markAllRead}>Mark all read</button> : null}
       </SectionHeader>
+      <PushToggle />
       {error ? <div className="os-row-notice" role="status"><span>{error}</span></div> : null}
       <div className="notification-list">
         {loading ? <div className="invoice-preview-empty">Loading notifications...</div> : items.length ? items.map((item) => {

@@ -10,6 +10,11 @@ export const fetchStyleImages = async (invoiceNumber) => {
   return response.data?.data || null;
 };
 
+// A picture is either held in the order itself (dataUrl) or on Cloudinary (url).
+// Screens that only show it read it as one, in a copy that is never saved.
+export const displayPicture = (image) => (image && !image.dataUrl && image.url ? { ...image, dataUrl: image.url } : image);
+export const displayPictures = (list) => (Array.isArray(list) ? list.map(displayPicture) : []);
+
 // The order with the pictures put back where their markers are.
 export const mergeStyleImages = (job, pictures) => {
   if (!job || !pictures) return job;

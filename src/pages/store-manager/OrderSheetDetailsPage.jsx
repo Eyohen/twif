@@ -5,7 +5,7 @@ import { money, formatMoment, amountReceived, invoicePayable, invoiceApprovalSta
 import { Status } from '../../components/oms/Common';
 import JobCommentThread from '../../components/oms/JobCommentThread';
 import ImageLightbox from '../../components/oms/ImageLightbox';
-import { mergeStyleImages, useStyleImages } from '../../utils/styleImages';
+import { displayPictures, mergeStyleImages, useStyleImages } from '../../utils/styleImages';
 import { departmentConfig } from '../../config/departmentFields';
 
 const label = { fontSize: 11, fontWeight: 700, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.06em' };
@@ -196,7 +196,7 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
               ? garment.fabrics
               : (garment.fabric ? [{ name: garment.fabric, unit: garment.fabricUnit, quantity: garment.fabricUsage }] : []);
             const departments = garment.departments || [];
-            const images = (garment.styleImages || []).filter(Boolean);
+            const images = displayPictures((garment.styleImages || []).filter(Boolean));
             return (
               <div className="os-card" key={`${garment.item}-${index}`}>
                 <div className="os-card-head">

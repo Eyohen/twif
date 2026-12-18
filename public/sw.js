@@ -1,7 +1,7 @@
 // Bumped after a round of fixes that returning testers kept reporting as
 // "still not fixed" — forces activate() to purge the old cache rather than
 // leaving a prior visit's cached shell in place indefinitely.
-const CACHE_NAME = 'twif-oms-v6';
+const CACHE_NAME = 'twif-oms-v7';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -60,4 +60,28 @@ self.addEventListener('fetch', (event) => {
         .catch(() => caches.match('/'));
     })
   );
+});
+
+// A notification sent while the app is closed. The server sends a title, a line of
+// text and a tag; tapping it opens the app, or brings it forward if it is open.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data ? event.data.text() : '' }; }
+  event.waitUntil(self.registration.showNotification(data.title || 'twif', {
+    body: data.body || '',
+    tag: data.tag || undefined,
+    icon: '/icon-192.png',
+    badge: '/favicon-32.png',
+    data: { url: data.url || '/' },
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+    const open = windows.find((client) => client.url.startsWith(self.location.origin));
+    if (open) return open.focus();
+    return self.clients.openWindow(target);
+  }));
 });

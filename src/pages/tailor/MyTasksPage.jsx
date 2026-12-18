@@ -6,7 +6,7 @@ import { worksOnJob, useDepartments, tailorFinishedAt, scoresForTailor, fabricEn
 import { departmentConfig } from '../../config/departmentFields';
 import JobCommentThread from '../../components/oms/JobCommentThread';
 import Pagination from '../../components/oms/Pagination';
-import { mergeStyleImages, useStyleImages } from '../../utils/styleImages';
+import { displayPictures, mergeStyleImages, useStyleImages } from '../../utils/styleImages';
 
 // Mark Ready marks this tailor's own department as done, with the time it
 // happened. It never makes the order itself Ready: the Production Manager does
@@ -509,7 +509,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                   ) : null}
 
                   {detailItems.map((item, itemIndex) => {
-                    const itemImages = Array.isArray(item.styleImages) ? item.styleImages : [];
+                    const itemImages = displayPictures(item.styleImages);
                     const itemVideos = Array.isArray(item.styleVideos) ? item.styleVideos : [];
                     return (
                       <div className="tailor-task-detail-item" key={`${item.item}-${itemIndex}`} style={{ marginBottom: 16 }}>
@@ -556,7 +556,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                                       </button>
                                       <a
                                         className="tailor-style-download"
-                                        href={image.dataUrl}
+                                        href={image.url ? image.url.replace('/upload/', '/upload/fl_attachment/') : image.dataUrl}
                                         download={imageFileName(image, `reference-${index + 1}`)}
                                       >
                                         Download
