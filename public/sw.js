@@ -1,7 +1,7 @@
 // Bumped after a round of fixes that returning testers kept reporting as
 // "still not fixed" — forces activate() to purge the old cache rather than
 // leaving a prior visit's cached shell in place indefinitely.
-const CACHE_NAME = 'twif-oms-v5';
+const CACHE_NAME = 'twif-oms-v6';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -48,8 +48,13 @@ self.addEventListener('fetch', (event) => {
 
       return fetch(event.request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          // A script that is no longer on the host comes back as the app's HTML
+          // page. Cached under the script's address, that is a white screen on
+          // every later visit, so only real files are kept.
+          if (response.ok && !String(response.headers.get('content-type')).includes('text/html')) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
           return response;
         })
         .catch(() => caches.match('/'));

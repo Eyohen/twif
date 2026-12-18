@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App.jsx'
+import ErrorBoundary from './components/ErrorBoundary.jsx'
 import './index.css'
 
 createRoot(document.getElementById('root')).render(
@@ -11,9 +12,11 @@ createRoot(document.getElementById('root')).render(
         codebase started as — and on the 401 it cleared the stored token, which
         is now the staff token the OMS signs in with. Nothing in the OMS ever
         used it: its three consumers are unreachable from here. */}
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </ErrorBoundary>
   </StrictMode>,
 )
 

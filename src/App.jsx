@@ -63,6 +63,7 @@ import ReportPeriodFilter, { reportRange, REPORT_PERIODS } from './components/om
 import DiscountApprovalPanel from './components/oms/DiscountApprovalPanel';
 import PeriodFilter, { ALL_TIME, DEFAULT_PERIODS, periodsWithAllTime, initialCustomRange } from './components/oms/PeriodFilter';
 import { TailorTargetBoard } from './components/oms/TailorTargets';
+import useSheetDraft from './hooks/useSheetDraft';
 import TailorTargetPage from './pages/production/TailorTargetPage';
 
 const trackingBaseUrl = (
@@ -4709,7 +4710,7 @@ const emptySheetForm = () => ({
   items: [emptyOrderItem()],
 });
 
-function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, onInvoiceSent, onNavigate, currentRole }) {
+function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, onInvoiceSent, onNavigate, currentRole, onLogout }) {
   // Arriving from an invoice — "raise an order sheet for this one" — rather
   // than from the menu, so the picker does not have to be searched again.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -4748,6 +4749,14 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
   // the form (see the effect below) clears it and makes the button live again.
   const [submitting, setSubmitting] = useState(false);
   const [savedAndClean, setSavedAndClean] = useState(false);
+  // What is typed is kept on this device until the sheet is saved.
+  const draft = useSheetDraft({
+    owner: currentRole?.phone || currentRole?.name || currentRole?.id || 'staff',
+    form: sheetForm,
+    setForm: setSheetForm,
+    enabled: !editingInvoiceNumber && !editingSheet && !savedAndClean,
+  });
+  const [sessionEnded, setSessionEnded] = useState(false);
   useEffect(() => {
     setSavedAndClean(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -4942,7 +4951,9 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
     // Shrunk before it is attached — see utils/image.js. The order sheet carries
     // its pictures in the request itself, and full-size phone photos were
     // taking it past the server's limit.
-    compressedImageDataUrl(file)
+    // A large order can carry dozens of these in one save, so they are kept
+    // smaller than a receipt: still clear enough to sew from.
+    compressedImageDataUrl(file, { maxEdge: 1280, quality: 0.75, skipBelowBytes: 150 * 1024 })
       .then((dataUrl) => updateStyleImage(index, imageIndex, {
         label: `Image ${imageIndex + 1}`,
         name: file.name,
@@ -5313,6 +5324,8 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
     // failure was swallowed and the screen still said the sheet was saved, so
     // the Store Manager would leave believing production had it.
     setSubmitting(true);
+    setSessionEnded(false);
+    await draft.keepNow();
     try {
       await api.post('/oms/tracking/order-sheet', {
         trackingToken: orderSheet.trackingToken,
@@ -5320,11 +5333,17 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
         orderSheet,
       });
     } catch (error) {
-      setMessage(error.response?.data?.message || 'The order sheet could not be saved. Nothing has been sent to Production.');
+      // The API layer drops the token once a session cannot be renewed.
+      const ended = !getStoredAccessToken();
+      setSessionEnded(ended);
+      setMessage(ended
+        ? 'Your session has ended. What you filled in is kept on this device. Sign in again, then continue it from the Order Sheet page.'
+        : error.response?.data?.message || 'The order sheet could not be saved. Nothing has been sent to Production.');
       setSubmitting(false);
       return;
     }
 
+    await draft.clear(orderSheet.invoiceNumber);
     onCreateJob(orderSheet);
     setMessage(`Order sheet saved with ${items.length} item${items.length === 1 ? '' : 's'}. It will become visible to Production after Accounts approves the invoice.`);
     setSheetForm({ ...emptySheetForm(), ...(assignedStoreFallback ? { store: assignedStoreFallback } : {}) });
@@ -5508,6 +5527,26 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
               </label>
             </div>
           </div>
+
+          {draft.restored ? (
+            <div className="os-message os-msg-success" role="status">
+              <CheckCircle size={15} />
+              <span>Your unsaved work on this order sheet was restored.</span>
+              <button type="button" onClick={async () => { const number = sheetForm.invoiceNumber; await draft.clear(number); updateSheetForm('invoiceNumber', ''); setSheetForm((current) => ({ ...emptySheetForm(), store: current.store })); }}>Discard draft</button>
+            </div>
+          ) : null}
+
+          {!editingSheet && !sheetForm.invoiceNumber ? draft.drafts
+            // One that has since been given a sheet is finished with.
+            .filter((entry) => sentInvoices.some((invoice) => invoice.invoiceNumber === entry.invoiceNumber && !invoice.orderSheet?.status))
+            .map((entry) => (
+              <div className="os-message os-msg-success" key={entry.invoiceNumber} data-testid="sheet-draft">
+                <FileText size={15} />
+                <span>Unsaved order sheet for {entry.customer} ({entry.invoiceNumber})</span>
+                <button type="button" onClick={() => selectInvoice(entry.invoiceNumber)}>Continue</button>
+                <button type="button" onClick={() => draft.clear(entry.invoiceNumber)}>Discard</button>
+              </div>
+            )) : null}
 
           {/* Arriving with nothing chosen, the useful thing is the list of
               invoices still waiting for a sheet — otherwise the page is a blank
@@ -5858,6 +5897,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
             <div className={`os-message ${message.startsWith('Order sheet saved') ? 'os-msg-success' : 'os-msg-error'}`}>
               {message.startsWith('Order sheet saved') ? <CheckCircle size={15} /> : <AlertTriangle size={15} />}
               <span>{message}</span>
+              {sessionEnded ? <button type="button" onClick={() => onLogout?.('Your session has ended. Please sign in again; your order sheet is kept.')}>Sign in again</button> : null}
             </div>
           ) : null}
 
@@ -10280,6 +10320,7 @@ function renderView(activeView, role, viewProps = {}) {
         onInvoiceSent={viewProps.onInvoiceSent}
         onNavigate={viewProps.onNavigate}
         currentRole={viewProps.currentRole}
+        onLogout={viewProps.onLogout}
       />
     );
   }
