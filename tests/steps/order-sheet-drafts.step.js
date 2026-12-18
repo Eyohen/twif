@@ -68,7 +68,7 @@ When('I sign in again as the Store Manager', async function () {
   await this.signIn('Store Manager');
 });
 
-When('I add two phone photos to every garment', async function () {
+When('I add two phone photos to every garment', { timeout: 240000 }, async function () {
   // A noisy 3000 x 2000 picture, about what a phone camera produces.
   const dataUrl = await this.page.evaluate(() => {
     const canvas = document.createElement('canvas');

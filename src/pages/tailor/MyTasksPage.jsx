@@ -6,6 +6,7 @@ import { worksOnJob, useDepartments, tailorFinishedAt, scoresForTailor, fabricEn
 import { departmentConfig } from '../../config/departmentFields';
 import JobCommentThread from '../../components/oms/JobCommentThread';
 import Pagination from '../../components/oms/Pagination';
+import { mergeStyleImages, useStyleImages } from '../../utils/styleImages';
 
 // Mark Ready marks this tailor's own department as done, with the time it
 // happened. It never makes the order itself Ready: the Production Manager does
@@ -229,6 +230,8 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
   const taskPageCount = Math.max(1, Math.ceil(assignedJobs.length / TASKS_PAGE_SIZE));
   const currentTaskPage = Math.min(page, taskPageCount);
   const visibleJobs = assignedJobs.slice((currentTaskPage - 1) * TASKS_PAGE_SIZE, currentTaskPage * TASKS_PAGE_SIZE);
+  // Pictures are loaded for the task that is open, not for every task listed.
+  const expandedPictures = useStyleImages(visibleJobs.find((job) => job.id === expandedId)?.invoiceNumber);
 
   return (
     <div className="os-page">
@@ -288,7 +291,8 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
 
       {/* Task List */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {assignedJobs.length ? visibleJobs.map((order) => {
+        {assignedJobs.length ? visibleJobs.map((listed) => {
+          const order = listed.id === expandedId ? mergeStyleImages(listed, expandedPictures) : listed;
           const status = getStatus(order);
           const isExpanded = expandedId === order.id;
           const canStart = status === 'in_queue';

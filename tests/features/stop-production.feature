@@ -59,8 +59,8 @@ Feature: Owner and Admin can stop production on an order
     And the Owner stops production on it
     And I am signed in as the Store Manager
     When I open Edit & Resubmit for that order sheet
-    Then the garment, quantity, delivery date and fabric should be locked
-    When I correct the design notes and resubmit
+    Then the garment, quantity and fabric should be locked and the delivery date open
+    When I correct the design notes and delivery date and resubmit
     Then the order should be back to Ready to Assign with the correction and no tailor
     And the Production Manager should see it as Ready to Assign
 

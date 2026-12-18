@@ -11,7 +11,7 @@ const readOrder = async (world) => {
   return (body?.data?.invoices || []).find((invoice) => invoice.invoiceNumber === world.readyInvoice);
 };
 
-export async function raiseOrder(world, { withOtherDepartment, noEmail = false, raisedBy = null, pieces = 1 }) {
+export async function raiseOrder(world, { withOtherDepartment, noEmail = false, raisedBy = null, pieces = 1, images = false }) {
   const stamp = Date.now().toString().slice(-6);
   const invoiceNumber = `INVRDY${stamp}${Math.floor(Math.random() * 90 + 10)}`;
   const customer = `Ready Customer ${stamp}`;
@@ -52,6 +52,7 @@ export async function raiseOrder(world, { withOtherDepartment, noEmail = false, 
           item: 'Ready test suit', pieces,
           delivery: new Date(Date.now() + 12096e5).toISOString().slice(0, 10),
           departments: chosen.map((department) => department.key),
+          ...(images ? { styleImages: [{ label: 'Front', name: 'front.png', dataUrl: PNG }, { label: 'Back', name: 'back.png', dataUrl: PNG }] } : {}),
           departmentFields: Object.fromEntries(chosen.map((department) => [department.key, required(department)])),
         }],
       },

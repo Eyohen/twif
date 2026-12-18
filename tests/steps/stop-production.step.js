@@ -160,15 +160,17 @@ When('I open Edit & Resubmit for that order sheet', async function () {
   await expect(this.page.getByRole('button', { name: 'Resubmit to Production' })).toBeVisible({ timeout: 20000 });
 });
 
-Then('the garment, quantity, delivery date and fabric should be locked', async function () {
+Then('the garment, quantity and fabric should be locked and the delivery date open', async function () {
   const card = this.page.locator('.os-item-card').first();
   await expect(card.getByLabel('Item / Garment')).toHaveAttribute('readonly', '');
   await expect(card.getByLabel('No. of Pieces')).toHaveAttribute('readonly', '');
-  await expect(card.getByLabel('Delivery Date')).toHaveAttribute('readonly', '');
+  await expect(card.getByLabel('Delivery Date')).not.toHaveAttribute('readonly', '');
   await expect(card.locator('fieldset.fabric-picker select')).toBeDisabled();
 });
 
-When('I correct the design notes and resubmit', async function () {
+When('I correct the design notes and delivery date and resubmit', async function () {
+  this.newDelivery = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  await this.page.locator('.os-item-card').first().getByLabel('Delivery Date').fill(this.newDelivery);
   await this.page.locator('.os-item-card').first().getByLabel('Design Notes').fill('Corrected: peak lapel');
   await this.page.getByRole('button', { name: 'Resubmit to Production' }).click();
   await expect(this.page.getByText('sent to Production as a new job').first()).toBeVisible({ timeout: 20000 });
@@ -178,6 +180,8 @@ Then('the order should be back to Ready to Assign with the correction and no tai
   const sheet = await sheetOf(this);
   expect(sheet.status).toBe('Order Sheet Confirmed');
   expect(sheet.items[0].designNotes).toBe('Corrected: peak lapel');
+  expect(sheet.items[0].delivery).toBe(this.newDelivery);
+  expect(sheet.delivery).toBe(this.newDelivery);
   expect(sheet.items[0].tailors || []).toEqual([]);
   expect(sheet.tailor).toBe('Unassigned');
   expect(sheet.stoppedAt).toBeUndefined();

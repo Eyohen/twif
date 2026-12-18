@@ -5,6 +5,7 @@ import { money, formatMoment, amountReceived, invoicePayable, invoiceApprovalSta
 import { Status } from '../../components/oms/Common';
 import JobCommentThread from '../../components/oms/JobCommentThread';
 import ImageLightbox from '../../components/oms/ImageLightbox';
+import { mergeStyleImages, useStyleImages } from '../../utils/styleImages';
 import { departmentConfig } from '../../config/departmentFields';
 
 const label = { fontSize: 11, fontWeight: 700, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.06em' };
@@ -23,7 +24,8 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
   useEffect(() => { window.scrollTo(0, 0); }, []);
   const [viewingImage, setViewingImage] = useState(null);
 
-  const sheet = order.orderSheet || order.job || {};
+  const pictures = useStyleImages(order.invoiceNumber);
+  const sheet = mergeStyleImages(order.orderSheet || order.job || {}, pictures);
   const approvalException = productionApprovalException(sheet);
   // Computed here rather than trusted from the caller — a raw invoice off
   // `sentInvoices` carries `accountApprovalStatus`, not a ready-made
@@ -280,7 +282,9 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
                         <span style={label}>Style References</span>
                       </div>
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        {images.map((image, imageIndex) => (
+                        {images.map((image, imageIndex) => (!image.dataUrl ? (
+                          <span key={imageIndex} role="img" aria-label="Picture loading" style={{ width: 84, height: 84, borderRadius: 8, border: '1px solid #eee5da', background: '#faf7f3', display: 'grid', placeItems: 'center', fontSize: 11, color: '#b0a090' }}>Loading…</span>
+                        ) : (
                           <button
                             key={imageIndex}
                             type="button"
@@ -296,7 +300,7 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
                               style={{ width: 84, height: 84, objectFit: 'cover', borderRadius: 8, border: '1px solid #eee5da', display: 'block' }}
                             />
                           </button>
-                        ))}
+                        )))}
                       </div>
                     </div>
                   ) : null}

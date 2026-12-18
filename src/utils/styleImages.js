@@ -1,0 +1,39 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api } from '../lib/api';
+
+// Lists of orders carry each style picture as a marker only (`hasImage`), because
+// the pictures were most of what a list weighed. A screen that shows pictures asks
+// for the ones it is showing, here, and lays them over the order it already has.
+
+export const fetchStyleImages = async (invoiceNumber) => {
+  const response = await api.get(`/oms/invoices/sent/${encodeURIComponent(invoiceNumber)}/style-images`);
+  return response.data?.data || null;
+};
+
+// The order with the pictures put back where their markers are.
+export const mergeStyleImages = (job, pictures) => {
+  if (!job || !pictures) return job;
+  const items = Array.isArray(job.items)
+    ? job.items.map((item, index) => (pictures.items?.[index]?.length ? { ...item, styleImages: pictures.items[index] } : item))
+    : job.items;
+  return { ...job, items, styleImages: pictures.sheet?.length ? pictures.sheet : job.styleImages };
+};
+
+// The pictures of one order, once it is wanted. Nothing is fetched without a number.
+export const useStyleImages = (invoiceNumber) => {
+  const [loaded, setLoaded] = useState({ invoiceNumber: '', pictures: null });
+  useEffect(() => {
+    if (!invoiceNumber) return undefined;
+    let current = true;
+    fetchStyleImages(invoiceNumber)
+      .then((pictures) => { if (current) setLoaded({ invoiceNumber, pictures }); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [invoiceNumber]);
+  return loaded.invoiceNumber === invoiceNumber ? loaded.pictures : null;
+};
+
+export const useWithStyleImages = (job) => {
+  const pictures = useStyleImages(job?.invoiceNumber);
+  return useMemo(() => mergeStyleImages(job, pictures), [job, pictures]);
+};

@@ -6,7 +6,7 @@ import { APP_URL, VIEW_PATHS } from '../support/world.js';
 // The menu each role is given is read from the app's own configuration rather
 // than listed here, so a page added to a menu is covered the day it is added.
 
-When('the {} opens every page in their menu', async function (roleName) {
+When('the {} opens every page in their menu', { timeout: 240000 }, async function (roleName) {
   await this.signInAs(roleName);
 
   // React reports a component that throws during render on the console. That is

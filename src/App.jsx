@@ -64,6 +64,7 @@ import DiscountApprovalPanel from './components/oms/DiscountApprovalPanel';
 import PeriodFilter, { ALL_TIME, DEFAULT_PERIODS, periodsWithAllTime, initialCustomRange } from './components/oms/PeriodFilter';
 import { TailorTargetBoard } from './components/oms/TailorTargets';
 import { deleteDraftsOf, purgeStaleDrafts } from './utils/sheetDrafts';
+import { fetchStyleImages, mergeStyleImages, useWithStyleImages } from './utils/styleImages';
 import useSheetDraft from './hooks/useSheetDraft';
 import TailorTargetPage from './pages/production/TailorTargetPage';
 
@@ -4745,6 +4746,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
   // Distinct from `editingInvoiceNumber` (the URL param, cleared once used) so
   // the rest of the form can keep asking "am I editing?" after that happens.
   const [editingSheet, setEditingSheet] = useState(null);
+  const editLoading = useRef('');
   // Guards against a slow network turning one click into two order sheets,
   // and keeps the button disabled once a save lands — clicking it again with
   // nothing changed would just resend the same content. Any further edit to
@@ -4846,7 +4848,11 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
       return;
     }
 
-    const sheet = invoice.orderSheet;
+    if (editLoading.current === editingInvoiceNumber) return;
+    editLoading.current = editingInvoiceNumber;
+    // The list holds the pictures as markers; the form needs the pictures themselves
+    // or saving it would drop them.
+    const openForm = (sheet) => {
     const sheetItems = Array.isArray(sheet.items) && sheet.items.length ? sheet.items : [{
       item: sheet.item || '', pieces: sheet.pieces, delivery: sheet.delivery,
       fabrics: sheet.fabrics, fabric: sheet.fabric, fabricId: sheet.fabricId, fabricUnit: sheet.fabricUnit,
@@ -4881,6 +4887,15 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
     });
     setEditingSheet({ invoiceNumber: invoice.invoiceNumber, trackingToken: sheet.trackingToken || invoice.trackingToken, resubmit: wasStopped(sheet) });
     setSearchParams({}, { replace: true });
+    editLoading.current = '';
+    };
+    fetchStyleImages(invoice.invoiceNumber)
+      .then((pictures) => openForm(mergeStyleImages(invoice.orderSheet, pictures)))
+      .catch(() => {
+        editLoading.current = '';
+        setMessage('The pictures on that order sheet could not be loaded, so it was not opened. Please try again.');
+        setSearchParams({}, { replace: true });
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingInvoiceNumber, sentInvoices, editingSheet]);
 
@@ -5272,6 +5287,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
             departments: item.departments,
             departmentFields: item.departmentFields,
             designNotes: item.designNotes,
+            delivery: item.delivery,
             styleImages: item.styleImages,
             styleVideos: item.styleVideos || [],
           })),
@@ -5399,7 +5415,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
           <div>
             <h2>{editingSheet ? 'Edit Order Sheet' : 'Order Sheet'}</h2>
             <p>{resubmitting
-              ? 'Production was stopped on this order. Correct the measurements, fit note, departments, design notes or style references, then resubmit.'
+              ? 'Production was stopped on this order. Correct the measurements, fit note, departments, delivery date, design notes or style references, then resubmit.'
               : editingSheet ? 'Correct the items and department details before Production assigns a tailor.' : 'Create the order sheets here.'}</p>
           </div>
         </div>
@@ -5643,7 +5659,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                 </label>
                 <label className="os-field">
                   <span>Delivery Date</span>
-                  <input type="date" value={orderItem.delivery} onChange={(event) => updateItem(index, { delivery: event.target.value })} readOnly={resubmitting} aria-readonly={resubmitting || undefined} />
+                  <input type="date" value={orderItem.delivery} onChange={(event) => updateItem(index, { delivery: event.target.value })} />
                 </label>
               </div>
 
@@ -6412,7 +6428,8 @@ function InventoryProductionView({ productionJobs = [], onNavigate }) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [page, setPage] = useState(1);
-  const [openJob, setOpenJob] = useState(null);
+  const [openJobBase, setOpenJob] = useState(null);
+  const openJob = useWithStyleImages(openJobBase);
   // A data: URL cannot be opened in a new tab, so a reference image opens here.
   const [viewingImage, setViewingImage] = useState(null);
   const PAGE_SIZE = 10;
@@ -6661,7 +6678,8 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
   const HELD_PAGE_SIZE = 5;
   const [statusFilter, setStatusFilter] = useState('All');
   const [query, setQuery] = useState('');
-  const [jobModal, setJobModal] = useState(null);
+  const [jobModalBase, setJobModal] = useState(null);
+  const jobModal = useWithStyleImages(jobModalBase);
   useEffect(() => { setStopping(false); setStopReason(''); setStopError(''); }, [jobModal?.invoiceNumber]);
   const [toast, setToast] = useState(null);
   const [inventory, setInventory] = useState([]);
@@ -6924,7 +6942,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
   // mirrored onto the single whole-job fields the board and tracking page
   // still read).
   const saveItemFabrics = (itemIndex, fabrics) => {
-    if (['Ready', 'Ready for Collection'].includes(jobModal?.status)) {
+    if (['Ready', 'Ready for Collection'].includes(jobModal?.status) && !canOverrideHold) {
       notify('Fabric selections are locked once the order is completed', 'error');
       return;
     }
@@ -7807,7 +7825,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                             fabrics={itemFabricsFor(itemIndex, departmentKey)}
                             inventory={inventory}
                             allocated={itemAllocated}
-                            readOnly={completedJob}
+                            readOnly={closedToMe}
                             canRevoke={canOverrideHold && Boolean(jobModal.trackingToken)}
                             onRevoke={(fabricKey, fabricName) => revokeFabric(itemIndex, fabricKey, fabricName)}
                             departmentLabel={config?.label || departmentKey}
@@ -7846,7 +7864,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                       );
                     })() : null}
 
-                    {canOverrideHold && itemAllocated && !completedJob && jobModal.trackingToken ? (
+                    {canOverrideHold && itemAllocated && jobModal.trackingToken ? (
                       <AllocatedFabricActions
                         job={jobModal}
                         item={item}

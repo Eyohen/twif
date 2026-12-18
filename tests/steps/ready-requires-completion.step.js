@@ -96,3 +96,14 @@ Then('an Owner should still be able to correct its assignments', async function 
   const result = await assign(this, 3, 'Owner');
   expect(result.status, JSON.stringify(result.body)).toBe(200);
 });
+
+Then('the Production Manager should be refused when changing its fabric', async function () {
+  const result = await as(this, 'Production Manager', (client) => client.patch(`${API_URL}/oms/jobs/${this.readyInvoice}/fabrics`, { data: { items: [{ index: 0, fabrics: [] }] } }));
+  expect(result.status).toBe(409);
+  expect(result.body.message).toContain('locked');
+});
+
+Then('an Owner should not be refused when changing its fabric', async function () {
+  const result = await as(this, 'Owner', (client) => client.patch(`${API_URL}/oms/jobs/${this.readyInvoice}/fabrics`, { data: { items: [{ index: 0, fabrics: [] }] } }));
+  expect(result.body.message || '').not.toContain('locked');
+});

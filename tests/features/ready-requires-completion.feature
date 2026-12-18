@@ -24,3 +24,11 @@ Feature: A job is Ready only when all of it is made
     And the tailor should be refused when setting it back In Progress
     And the Production page should show its assignments locked
     And an Owner should still be able to correct its assignments
+
+  Scenario: Fabric on a Ready job is locked for the Production Manager and open to an Owner
+    Given a started order for 3 pieces with 1 given to the tailor
+    When all 3 pieces are given to the tailor
+    And the tailor finishes their work on it
+    Then marking it Ready should succeed
+    And the Production Manager should be refused when changing its fabric
+    And an Owner should not be refused when changing its fabric
