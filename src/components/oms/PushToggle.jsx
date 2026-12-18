@@ -14,18 +14,33 @@ const keyToBytes = (key) => {
 const supported = () => typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isIphone = () => /iPhone|iPad|iPod/i.test(navigator.userAgent);
 
+const PANEL_KEY = 'twif_push_panel_open';
+
 export default function PushToggle() {
   const [server, setServer] = useState(null);
   const [subscribed, setSubscribed] = useState(false);
+  const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [toast, setToast] = useState('');
+  // Remembered per device: 'open' or 'closed'. With no choice made yet the panel is
+  // open only while this device still needs setting up.
+  const [choice, setChoice] = useState(() => { try { return window.localStorage.getItem(PANEL_KEY); } catch { return null; } });
+
+  const say = useCallback((text) => setToast(text), []);
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = window.setTimeout(() => setToast(''), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const refresh = useCallback(async () => {
-    if (!supported()) return;
+    if (!supported()) { setChecked(true); return; }
     try {
-      const registration = await navigator.serviceWorker.ready;
-      setSubscribed(Boolean(await registration.pushManager.getSubscription()));
+      // getRegistration answers at once; .ready would wait for a worker that may never come.
+      const registration = await navigator.serviceWorker.getRegistration();
+      setSubscribed(Boolean(registration && await registration.pushManager.getSubscription()));
     } catch { /* leave it as off */ }
+    setChecked(true);
   }, []);
 
   useEffect(() => {
@@ -33,36 +48,34 @@ export default function PushToggle() {
     refresh();
   }, [refresh]);
 
-  if (!server?.enabled) return null;
+  if (!server?.enabled || !checked) return null;
 
-  if (!supported()) {
-    return (
-      <div className="os-row-notice" role="status" data-testid="push-toggle">
-        <span>{isIphone()
-          ? 'To get notifications on an iPhone, open this site in Safari, tap Share, choose Add to Home Screen, then open it from there.'
-          : 'This browser cannot show notifications when the app is closed.'}</span>
-      </div>
-    );
-  }
+  const open = choice ? choice === 'open' : !subscribed;
+  const setOpen = (next) => {
+    const value = next ? 'open' : 'closed';
+    setChoice(value);
+    try { window.localStorage.setItem(PANEL_KEY, value); } catch { /* not remembered */ }
+  };
 
   const turnOn = async () => {
-    setBusy(true); setMessage('');
+    setBusy(true);
     try {
       const permission = await Notification.requestPermission();
-      if (permission !== 'granted') { setMessage('Notifications are blocked for this site. Allow them in the browser settings, then try again.'); return; }
+      if (permission !== 'granted') { say('Notifications are blocked for this site. Allow them in the browser settings, then try again.'); return; }
       const registration = await navigator.serviceWorker.ready;
       const subscription = (await registration.pushManager.getSubscription())
         || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyToBytes(server.publicKey) });
       await api.post('/oms/push/subscribe', { subscription: subscription.toJSON() });
       setSubscribed(true);
-      setMessage('Notifications are on for this device.');
+      setOpen(false);
+      say('Notifications are on for this device.');
     } catch (error) {
-      setMessage(error.response?.data?.message || 'Notifications could not be turned on for this device.');
+      say(error.response?.data?.message || 'Notifications could not be turned on for this device.');
     } finally { setBusy(false); }
   };
 
   const turnOff = async () => {
-    setBusy(true); setMessage('');
+    setBusy(true);
     try {
       const registration = await navigator.serviceWorker.ready;
       const subscription = await registration.pushManager.getSubscription();
@@ -71,27 +84,51 @@ export default function PushToggle() {
         await subscription.unsubscribe();
       }
       setSubscribed(false);
-      setMessage('Notifications are off for this device.');
+      say('Notifications are off for this device.');
     } finally { setBusy(false); }
   };
 
   const test = async () => {
-    setBusy(true); setMessage('');
+    setBusy(true);
     try {
       await api.post('/oms/push/test');
-      setMessage('A test notification was sent. It should appear in a moment.');
+      say('A test notification was sent. It should appear in a moment.');
     } catch (error) {
-      setMessage(error.response?.data?.message || 'The test could not be sent.');
+      say(error.response?.data?.message || 'The test could not be sent.');
     } finally { setBusy(false); }
   };
 
   return (
-    <div className="os-row-notice" role="status" data-testid="push-toggle" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-      <span style={{ flex: 1, minWidth: 220 }}>{message || (subscribed
-        ? 'Notifications are on for this device, so new orders, payments and jobs reach you when the app is closed.'
-        : 'Turn on notifications so new orders, payments and jobs reach you on this device when the app is closed.')}</span>
-      {subscribed ? <button type="button" disabled={busy} onClick={test}>Send a test</button> : null}
-      <button type="button" disabled={busy} onClick={subscribed ? turnOff : turnOn}>{subscribed ? 'Turn off' : 'Turn on notifications'}</button>
+    <div className="push-settings" data-testid="push-toggle">
+      <button
+        type="button"
+        className="push-settings-toggle"
+        aria-expanded={open}
+        aria-controls="push-settings-panel"
+        onClick={() => setOpen(!open)}
+      >
+        {open ? 'Hide notification settings' : 'Notification settings'}
+      </button>
+      {open ? (
+        <div className="push-settings-panel" id="push-settings-panel">
+          {!supported() ? (
+            <span>{isIphone()
+              ? 'To get notifications on an iPhone, open this site in Safari, tap Share, choose Add to Home Screen, then open it from there.'
+              : 'This browser cannot show notifications when the app is closed.'}</span>
+          ) : (
+            <>
+              <span>{subscribed
+                ? 'Notifications are on for this device, so new orders, payments and jobs reach you when the app is closed.'
+                : 'Turn on notifications so new orders, payments and jobs reach you on this device when the app is closed.'}</span>
+              <span className="push-settings-actions">
+                {subscribed ? <button type="button" disabled={busy} onClick={test}>Send a test</button> : null}
+                <button type="button" disabled={busy} onClick={subscribed ? turnOff : turnOn}>{subscribed ? 'Turn off' : 'Turn on notifications'}</button>
+              </span>
+            </>
+          )}
+        </div>
+      ) : null}
+      {toast ? <div className="push-toast" role="status" aria-live="polite">{toast}</div> : null}
     </div>
   );
 }

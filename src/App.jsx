@@ -9856,6 +9856,7 @@ function NotificationPanel({ role, currentRole, onNavigate }) {
     return (
       <section className="store-notifications">
         <header><div><span>Inbox</span><h2>{loadFailed ? 'Notifications unavailable' : `You have ${counts.Unread} unread notifications`}</h2></div><button type="button" onClick={markAllRead}>✓ &nbsp; Mark all as read</button></header>
+        <PushToggle />
         {error ? <div className="os-row-notice" role="status"><span>{error}</span></div> : null}
         <div className="store-notification-filters">
           <nav>{categories.map((name) => <button type="button" className={category === name ? 'active' : ''} onClick={() => setCategory(name)} key={name}>{name} <span>{counts[name]}</span></button>)}</nav>

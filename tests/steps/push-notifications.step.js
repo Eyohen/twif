@@ -1,6 +1,6 @@
 import { Given, When, Then } from '@cucumber/cucumber';
 import { expect } from '@playwright/test';
-import { API_URL } from '../support/world.js';
+import { API_URL, APP_URL } from '../support/world.js';
 
 const as = async (world, role, work) => {
   const client = await world.api(role);
@@ -61,4 +61,38 @@ Then('subscribing with no keys should be refused', async function () {
 Then('a test push for a member of staff with no device should be refused', async function () {
   const result = await as(this, 'Accountant', (client) => client.post(`${API_URL}/oms/push/test`));
   expect(result.status).toBe(409);
+});
+
+When('the {} opens their Notifications page', async function (roleName) {
+  await this.signInAs(roleName);
+  const base = this.account.home.split('/')[1];
+  await this.page.goto(`${APP_URL}/${base}/notifications`);
+  await this.page.waitForLoadState('networkidle').catch(() => {});
+});
+
+Then('the notification settings should be shown and open, as this device is not set up', async function () {
+  const toggle = this.page.getByTestId('push-toggle');
+  await expect(toggle).toBeVisible({ timeout: 15000 });
+  await expect(toggle.getByRole('button', { name: 'Hide notification settings' })).toBeVisible();
+  await expect(toggle.locator('.push-settings-panel')).toBeVisible();
+});
+
+When('they hide the notification settings', async function () {
+  await this.page.getByRole('button', { name: 'Hide notification settings' }).click();
+});
+
+Then('nothing but the small toggle should be above the notifications', async function () {
+  const toggle = this.page.getByTestId('push-toggle');
+  await expect(toggle.locator('.push-settings-panel')).toHaveCount(0);
+  await expect(toggle.getByRole('button', { name: 'Notification settings' })).toBeVisible();
+  const height = await toggle.evaluate((node) => node.getBoundingClientRect().height);
+  expect(height).toBeLessThan(48);
+});
+
+Then('after a refresh the notification settings should still be hidden', async function () {
+  await this.page.reload();
+  await this.page.waitForLoadState('networkidle').catch(() => {});
+  const toggle = this.page.getByTestId('push-toggle');
+  await expect(toggle.getByRole('button', { name: 'Notification settings' })).toBeVisible({ timeout: 15000 });
+  await expect(toggle.locator('.push-settings-panel')).toHaveCount(0);
 });

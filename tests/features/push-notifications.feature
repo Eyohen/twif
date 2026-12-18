@@ -17,3 +17,21 @@ Feature: Staff can allow push notifications on a device
   Scenario: A test push needs a subscribed device
     Given push notifications are set up on the server
     Then a test push for a member of staff with no device should be refused
+
+  Scenario Outline: The notification settings can be hidden and stay hidden, for every role
+    Given push notifications are set up on the server
+    When the <role> opens their Notifications page
+    Then the notification settings should be shown and open, as this device is not set up
+    When they hide the notification settings
+    Then nothing but the small toggle should be above the notifications
+    And after a refresh the notification settings should still be hidden
+
+    Examples:
+      | role               |
+      | Owner              |
+      | Administrator      |
+      | Accountant         |
+      | Store Manager      |
+      | Production Manager |
+      | Inventory Manager  |
+      | Tailor             |
