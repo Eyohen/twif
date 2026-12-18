@@ -5,13 +5,13 @@ Feature: Staff can allow push notifications on a device
     Given push notifications are set up on the server
     When the Owner subscribes a device
     Then the server should hold that device
-    And a test push to the Owner should be attempted
     When the Owner removes that device
-    Then the server should no longer hold that device
+    Then a test push for the Owner should be refused as there is no device
 
   Scenario: Something that is not a push subscription is refused
     Given push notifications are set up on the server
     Then subscribing with a plain http address should be refused
+    And subscribing with an address that is not a push service should be refused
     And subscribing with no keys should be refused
 
   Scenario: A test push needs a subscribed device

@@ -6,7 +6,7 @@ import { worksOnJob, useDepartments, tailorFinishedAt, scoresForTailor, fabricEn
 import { departmentConfig } from '../../config/departmentFields';
 import JobCommentThread from '../../components/oms/JobCommentThread';
 import Pagination from '../../components/oms/Pagination';
-import { displayPictures, mergeStyleImages, useStyleImages } from '../../utils/styleImages';
+import { displayPictures, mergeStyleImages, safePictureUrl, useStyleImages } from '../../utils/styleImages';
 
 // Mark Ready marks this tailor's own department as done, with the time it
 // happened. It never makes the order itself Ready: the Production Manager does
@@ -556,7 +556,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                                       </button>
                                       <a
                                         className="tailor-style-download"
-                                        href={image.url ? image.url.replace('/upload/', '/upload/fl_attachment/') : image.dataUrl}
+                                        href={safePictureUrl(image.url) ? safePictureUrl(image.url).replace('/upload/', '/upload/fl_attachment/') : (/^data:image\//i.test(image.dataUrl || '') ? image.dataUrl : undefined)}
                                         download={imageFileName(image, `reference-${index + 1}`)}
                                       >
                                         Download

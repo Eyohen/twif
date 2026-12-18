@@ -12,7 +12,20 @@ export const fetchStyleImages = async (invoiceNumber) => {
 
 // A picture is either held in the order itself (dataUrl) or on Cloudinary (url).
 // Screens that only show it read it as one, in a copy that is never saved.
-export const displayPicture = (image) => (image && !image.dataUrl && image.url ? { ...image, dataUrl: image.url } : image);
+// Only a Cloudinary https link is ever used as a picture's address, whatever the order holds.
+export const safePictureUrl = (value) => {
+  try {
+    const url = new URL(String(value));
+    return url.protocol === 'https:' && !url.username && !url.password && url.hostname === 'res.cloudinary.com' ? url.href : '';
+  } catch {
+    return '';
+  }
+};
+export const displayPicture = (image) => {
+  if (!image || image.dataUrl) return image;
+  const url = safePictureUrl(image.url);
+  return url ? { ...image, dataUrl: url } : image;
+};
 export const displayPictures = (list) => (Array.isArray(list) ? list.map(displayPicture) : []);
 
 // The order with the pictures put back where their markers are.
