@@ -9823,6 +9823,20 @@ function NotificationPanel({ role, currentRole, onNavigate }) {
 
   const isActionable = (item) => Boolean(reachable(item));
 
+  // A tapped push notification arrives here as ?open=<id>: open the record it names, once.
+  const openedFromPush = useRef(false);
+  useEffect(() => {
+    if (openedFromPush.current || loading) return;
+    const wanted = new URLSearchParams(window.location.search).get('open');
+    if (!wanted) return;
+    openedFromPush.current = true;
+    const item = items.find((candidate) => String(candidate.id) === wanted);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('open');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    if (item) openNotification(item);
+  }, [loading, items]);
+
   if (role === 'store_manager' || role === 'accounts' || role === 'production_manager') {
     const notificationCategory = (item) => {
       const text = `${item.channel || ''} ${item.metadata?.title || ''} ${item.message || ''}`.toLowerCase();

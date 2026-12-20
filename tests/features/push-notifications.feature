@@ -35,3 +35,9 @@ Feature: Staff can allow push notifications on a device
       | Production Manager |
       | Inventory Manager  |
       | Tailor             |
+
+  Scenario: Tapping a push notification opens the record it names
+    Given the Owner has a notification that names an invoice
+    When the Owner follows the link a push notification would open
+    Then the Owner should have been taken to that invoice
+    And the notification link should be cleared from the address

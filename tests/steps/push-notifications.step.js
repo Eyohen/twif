@@ -96,3 +96,24 @@ Then('after a refresh the notification settings should still be hidden', async f
   await expect(toggle.getByRole('button', { name: 'Notification settings' })).toBeVisible({ timeout: 15000 });
   await expect(toggle.locator('.push-settings-panel')).toHaveCount(0);
 });
+
+Given('the Owner has a notification that names an invoice', async function () {
+  const result = await as(this, 'Owner', (client) => client.get(`${API_URL}/oms/notifications`));
+  const item = (result.body.data?.notifications || []).find((entry) => entry.metadata?.invoiceNumber && !/deleted/i.test(entry.metadata?.event || ''));
+  expect(item, 'the Owner has no notification that names an invoice').toBeTruthy();
+  this.pushItem = item;
+});
+
+When('the Owner follows the link a push notification would open', async function () {
+  await this.signInAs('Owner');
+  await this.page.goto(`${APP_URL}/owner/notifications?open=${this.pushItem.id}`);
+  await this.page.waitForLoadState('networkidle').catch(() => {});
+});
+
+Then('the Owner should have been taken to that invoice', async function () {
+  await expect.poll(() => new URL(this.page.url()).pathname, { timeout: 20000 }).not.toMatch(/\/notifications$/);
+});
+
+Then('the notification link should be cleared from the address', async function () {
+  expect(this.page.url()).not.toContain('open=');
+});

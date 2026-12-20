@@ -1,7 +1,7 @@
 // Bumped after a round of fixes that returning testers kept reporting as
 // "still not fixed" — forces activate() to purge the old cache rather than
 // leaving a prior visit's cached shell in place indefinitely.
-const CACHE_NAME = 'twif-oms-v7';
+const CACHE_NAME = 'twif-oms-v8';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -81,7 +81,8 @@ self.addEventListener('notificationclick', (event) => {
   const target = new URL(event.notification.data?.url || '/', self.location.origin).href;
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
     const open = windows.find((client) => client.url.startsWith(self.location.origin));
-    if (open) return open.focus();
+    // An open app is taken to the notification's page, then brought forward.
+    if (open) return (open.navigate ? open.navigate(target).catch(() => open) : Promise.resolve(open)).then((client) => (client || open).focus());
     return self.clients.openWindow(target);
   }));
 });
