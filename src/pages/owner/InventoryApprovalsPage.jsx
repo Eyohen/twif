@@ -172,7 +172,7 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
               <Icon size={18} strokeWidth={1.75} color="#fff" />
             </span>
             <div>
-              <strong style={{ display: 'block', fontSize: 22, fontWeight: 700, color: '#1a1611', lineHeight: 1.1 }}>{value}</strong>
+              <strong style={{ display: 'block', fontSize: 22, fontWeight: 700, color: '#1a1611', lineHeight: 1.1 }}>{loading && !requests.length ? '–' : value}</strong>
               <small style={{ fontSize: 12, color: '#8a7a6a' }}>{label}</small>
             </div>
           </div>

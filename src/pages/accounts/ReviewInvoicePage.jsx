@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, CheckCircle, Flag, XCircle, User, FileText, CreditCard, Clock, AlertCircle } from 'lucide-react';
-import { money, reviewPayment, invoiceApprovalStatus, invoiceReviewLabel, paymentReviewLabel, amountReceived, invoicePayable, isFullyPaid, isAwaitingPayment, formatMoment, paidPercent, DEFAULT_RELEASE_PERCENT, productionApprovalException } from '../../utils/oms';
+import { money, reviewPayment, invoiceApprovalStatus, invoiceReviewLabel, paymentReviewLabel, amountReceived, invoicePayable, isFullyPaid, isAwaitingPayment, formatMoment, paidPercent, DEFAULT_RELEASE_PERCENT, productionApprovalException, discountHoldsApproval } from '../../utils/oms';
 import { Status } from '../../components/oms/Common';
 import InvoiceActionConfirmModal from '../../components/oms/InvoiceActionConfirmModal';
 import RecordPaymentForm from '../../components/oms/RecordPaymentForm';
@@ -58,8 +58,9 @@ export default function ReviewInvoicePage({ invoice, roleId, releasePercent = DE
   const settled = isFullyPaid(invoice) || percentPaid >= 100;
   const mayApproveShortfall = ['owner', 'admin'].includes(roleId);
   const belowThreshold = !settled && percentPaid < releasePercent;
-  const completeBlocked = settled ? null : 'Only available once the invoice is fully paid';
-  const partialBlocked = settled
+  const discountHold = discountHoldsApproval(invoice);
+  const completeBlocked = discountHold || (settled ? null : 'Only available once the invoice is fully paid');
+  const partialBlocked = discountHold ? discountHold : settled
     ? 'This invoice is fully paid — use Approve Completed Payment'
     : status === 'Approved'
       ? 'This partial payment has already been approved'
@@ -122,6 +123,13 @@ export default function ReviewInvoicePage({ invoice, roleId, releasePercent = DE
           <p style={{ margin: 0, fontSize: 13, color: '#8a7a6a' }}>Review payment evidence and invoice details before approving.</p>
         </div>
       </div>
+
+      {discountHold ? (
+        <div role="status" data-testid="discount-hold-banner" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', background: '#fff5f0', border: '1px solid #f0c8b8', borderRadius: 8, color: '#8a3520', fontSize: 13, fontWeight: 600 }}>
+          <AlertCircle size={15} />
+          <span><strong>{invoice.discountApproval?.status === 'Rejected' ? 'Discount Rejected' : 'Discount Awaiting Approval'}.</strong> {discountHold}{invoice.discountApproval?.status === 'Rejected' && invoice.discountApproval?.note ? ` Note: ${invoice.discountApproval.note}` : ''}</span>
+        </div>
+      ) : null}
 
       {/* Status notice. Review decisions live in the Review Actions sidebar;
           duplicating them here made the top of the page an ambiguous shortcut
@@ -313,7 +321,7 @@ export default function ReviewInvoicePage({ invoice, roleId, releasePercent = DE
                           ) : null}
                           {mayReviewPayments && entry.id && entry.reviewStatus !== 'Approved' ? (
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                              <button type="button" style={{ padding: '6px 12px', border: '1px solid #ddd5c8', borderRadius: 8, background: '#fff', color: '#1a1611', fontSize: 12, fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer' }} onClick={() => { setActionError(''); setPaymentAction({ entry, status: 'PaymentApproved' }); }}>Approve payment</button>
+                              <button type="button" disabled={Boolean(discountHold)} title={discountHold || undefined} style={{ padding: '6px 12px', border: '1px solid #ddd5c8', borderRadius: 8, background: '#fff', color: '#1a1611', fontSize: 12, fontWeight: 700, fontFamily: 'inherit', cursor: discountHold ? 'not-allowed' : 'pointer', opacity: discountHold ? 0.5 : 1 }} onClick={() => { setActionError(''); setPaymentAction({ entry, status: 'PaymentApproved' }); }}>Approve payment</button>
                               {entry.reviewStatus === 'Pending Accounts' ? <button type="button" style={{ padding: '6px 12px', border: '1px solid #ddd5c8', borderRadius: 8, background: '#fff', color: '#1a1611', fontSize: 12, fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer' }} onClick={() => { setActionError(''); setPaymentAction({ entry, status: 'PaymentFlagged' }); }}>Flag for clarification</button> : null}
                             </div>
                           ) : null}

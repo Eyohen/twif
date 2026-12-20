@@ -356,6 +356,16 @@ export const printInvoiceHtml = (html, invoiceNumber = 'invoice') => {
 // has not approved. Such a document can be looked at but not saved or printed.
 export const PENDING_APPROVAL_MARK = 'data-watermark="pending-approval"';
 export const PENDING_APPROVAL_MESSAGE = 'This invoice has a discount that is waiting for an Owner or Admin to approve it, so it cannot be downloaded or shared yet.';
+// Why payment on this invoice cannot be approved yet, or '' when nothing holds it. Accounts
+// cannot approve payment, and nobody can approve it, until an Owner or Admin has approved the discount.
+export const DISCOUNT_REJECTED_MESSAGE = 'The discount on this invoice was rejected, so it cannot be approved for payment until the discount is corrected and approved.';
+export const discountHoldsApproval = (invoice) => {
+  const record = invoice?.discountApproval;
+  if (!record || record.status === 'Approved') return '';
+  return record.status === 'Rejected'
+    ? DISCOUNT_REJECTED_MESSAGE
+    : 'This invoice has a discount that is waiting for an Owner or Admin to approve it, so it cannot be approved for payment yet.';
+};
 const refusePendingDocument = (html) => {
   if (!String(html || '').includes(PENDING_APPROVAL_MARK)) return;
   const error = new Error(PENDING_APPROVAL_MESSAGE);

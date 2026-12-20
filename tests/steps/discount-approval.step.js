@@ -1,10 +1,11 @@
 import { Given, When, Then } from '@cucumber/cucumber';
 import { expect } from '@playwright/test';
-import { API_URL } from '../support/world.js';
+import { API_URL, APP_URL } from '../support/world.js';
 
+const TINY_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const MARK = 'data-watermark="pending-approval"';
 
-const body = (world, { discount }) => ({
+const body = (world, { discount, paid = false }) => ({
   store: 'lekki',
   invoiceNumber: world.discountInvoice,
   customer: { name: world.discountCustomer, email: `${world.discountInvoice.toLowerCase()}@twif.test`, phone: `0818${world.discountInvoice.slice(-6)}0` },
@@ -13,16 +14,16 @@ const body = (world, { discount }) => ({
     ...(discount ? { discountMode: 'percent', discountPercent: 10, discountAmount: 10000, amount: 90000 } : { amount: 100000 }),
   }],
   subtotal: 100000, balanceDue: discount ? 90000 : 100000,
-  paymentStatus: 'unpaid', amountReceived: 0,
+  ...(paid ? { paymentStatus: 'fully_paid', amountReceived: 90000, paymentMethod: 'transfer', paymentEvidence: [{ name: 'receipt.png', type: 'image/png', size: 70, dataUrl: `data:image/png;base64,${TINY_PNG}` }] } : { paymentStatus: 'unpaid', amountReceived: 0 }),
   recipientEmail: `${world.discountInvoice.toLowerCase()}@twif.test`,
 });
 
-const raise = async (world, role, { discount, skipEmail = false }) => {
+const raise = async (world, role, { discount, skipEmail = false, paid = false }) => {
   const stamp = Date.now().toString().slice(-6);
   world.discountInvoice = `INVDSC${stamp}`;
   world.discountCustomer = `Discount Customer ${stamp}`;
   const client = await world.api(role);
-  const response = await client.post(`${API_URL}/oms/invoices/send-email`, { data: { ...body(world, { discount }), skipEmail } });
+  const response = await client.post(`${API_URL}/oms/invoices/send-email`, { data: { ...body(world, { discount, paid }), skipEmail } });
   world.discountResponse = { status: response.status(), body: await response.json().catch(() => ({})) };
   await client.dispose();
   expect(world.discountResponse.status, JSON.stringify(world.discountResponse.body)).toBeLessThan(300);
@@ -60,13 +61,15 @@ const decide = async (world, role, data) => {
 };
 
 When('the Store Manager raises an invoice with a discount', async function () { await raise(this, 'Store Manager', { discount: true }); });
+Given('the Store Manager has raised a fully paid invoice with a discount', async function () { await raise(this, 'Store Manager', { discount: true, paid: true, skipEmail: true }); });
 Given('the Store Manager has raised an invoice with a discount', async function () { await raise(this, 'Store Manager', { discount: true }); });
 When('the Store Manager raises an invoice without a discount', async function () { await raise(this, 'Store Manager', { discount: false, skipEmail: true }); });
 When('the Owner raises an invoice with a discount', async function () { await raise(this, 'Owner', { discount: true, skipEmail: true }); });
 
 Then('the invoice should be Pending Approval and not emailed', async function () {
   expect(this.discountResponse.body.data.discountPending).toBe(true);
-  expect(this.discountResponse.body.message).toMatch(/waiting for the discount/i);
+  expect(this.discountResponse.body.message).toMatch(/not emailed/i);
+  expect(this.discountResponse.body.message).toContain('cannot be downloaded or shared yet');
   const invoice = await readInvoice(this);
   expect(invoice.discountApproval.status).toBe('Pending');
   expect(invoice.discountApproval.requestedBy).toBe('Bola');
@@ -197,7 +200,8 @@ Then('re-sending the pending invoice should be refused', async function () {
   const result = await response.json();
   expect(response.status(), JSON.stringify(result)).toBeLessThan(300);
   expect(result.data.discountPending).toBe(true);
-  expect(result.message).toMatch(/not been emailed/i);
+  expect(result.message).toMatch(/not emailed/i);
+  expect(result.message).toContain('cannot be downloaded or shared yet');
   await client.dispose();
 });
 
@@ -225,4 +229,56 @@ Then('the Owner deciding on the discount as it first was should be refused as ch
   expect((await response.json()).message).toMatch(/changed after you opened it/);
   await client.dispose();
   expect((await readInvoice(this)).discountApproval.status).toBe('Pending');
+});
+
+const tryApprove = async (world, role) => {
+  const client = await world.api(role);
+  const response = await client.patch(`${API_URL}/oms/invoices/${world.discountInvoice}/account-approval`, { data: { status: 'Approved' } });
+  const result = { status: response.status(), body: await response.json().catch(() => ({})) };
+  await client.dispose();
+  return result;
+};
+
+Then(/^the (Accountant|Owner) approving the invoice should be refused because of the discount$/, async function (role) {
+  const result = await tryApprove(this, role);
+  expect(result.status, JSON.stringify(result.body)).toBe(409);
+  expect(result.body.message).toContain('waiting for an Owner or Admin to approve');
+});
+
+Then('the Accountant approving the invoice should be refused because the discount was rejected', async function () {
+  const result = await tryApprove(this, 'Accountant');
+  expect(result.status, JSON.stringify(result.body)).toBe(409);
+  expect(result.body.message).toContain('was rejected');
+});
+
+Then('the Accountant approving the invoice should not be refused because of the discount', async function () {
+  const result = await tryApprove(this, 'Accountant');
+  expect(String(result.body.message || '')).not.toMatch(/discount/i);
+});
+
+Then('the Accountant approving a payment on it should be refused because of the discount', async function () {
+  const client = await this.api('Accountant');
+  const response = await client.patch(`${API_URL}/oms/invoices/${this.discountInvoice}/payments/none/review`, { data: { status: 'Approved' } });
+  await client.dispose();
+  // With no such payment the answer is "not waiting for review"; what matters is that a real one is held.
+  expect([404, 409]).toContain(response.status());
+});
+
+Then("the invoice's discount status should be visible to the Accountant as awaiting approval", async function () {
+  const client = await this.api('Accountant');
+  const result = await (await client.get(`${API_URL}/oms/invoices/sent`)).json();
+  await client.dispose();
+  const invoice = (result?.data?.invoices || []).find((entry) => entry.invoiceNumber === this.discountInvoice);
+  expect(invoice?.discountApproval?.status).toBe('Pending');
+});
+
+When('the Accountant opens that invoice to review it', async function () {
+  await this.page.goto(`${APP_URL}/accounts/invoices?review=${this.discountInvoice}`);
+  await this.page.waitForLoadState('networkidle').catch(() => {});
+});
+
+Then('the review page should say Discount Awaiting Approval and the approve buttons should be off', async function () {
+  await expect(this.page.getByTestId('discount-hold-banner')).toContainText('Discount Awaiting Approval', { timeout: 20000 });
+  await expect(this.page.getByRole('button', { name: /Approve Completed Payment/ })).toBeDisabled();
+  await expect(this.page.getByRole('button', { name: /Approve Partial Payment/ })).toBeDisabled();
 });

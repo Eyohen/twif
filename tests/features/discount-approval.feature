@@ -80,3 +80,29 @@ Feature: A manual discount waits for an Owner or Admin to approve it
     Given the Store Manager has raised an invoice with a discount
     And the Store Manager changes the discount
     Then the Owner deciding on the discount as it first was should be refused as changed
+
+  Scenario: Accounts cannot approve payment while the discount waits for approval
+    Given the Store Manager has raised an invoice with a discount
+    Then the Accountant approving the invoice should be refused because of the discount
+    And the Owner approving the invoice should be refused because of the discount
+    And the Accountant approving a payment on it should be refused because of the discount
+    And the invoice's discount status should be visible to the Accountant as awaiting approval
+
+  Scenario: A rejected discount keeps payment approval blocked, and says so
+    Given the Store Manager has raised an invoice with a discount
+    And I am signed in as the Owner
+    When I open that invoice from the Invoices page
+    And I choose Reject discount
+    And I type the note "Too deep for this customer" and confirm
+    Then the Accountant approving the invoice should be refused because the discount was rejected
+
+  Scenario: Once the discount is approved it no longer holds payment approval
+    Given the Store Manager has raised an invoice with a discount
+    And the Owner has approved the discount
+    Then the Accountant approving the invoice should not be refused because of the discount
+
+  Scenario: The Accountant sees why the approve buttons are off
+    Given the Store Manager has raised a fully paid invoice with a discount
+    And I am signed in as the Accountant
+    When the Accountant opens that invoice to review it
+    Then the review page should say Discount Awaiting Approval and the approve buttons should be off

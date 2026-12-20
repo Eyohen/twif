@@ -45,11 +45,11 @@ import {
   periodWindow, previousWindow, withinWindow, changeAgainst, changeLabel, LOG_PERIODS, paymentsRecordedIn, lineDiscountAmount, fabricEntryLabel, fabricRequirementOf,
   amountReceived, invoicePayable, formatMoment, CUSTOMER_TRACKING_STEPS,
   fitNoteFromOrderSheet, orderNoteFromOrderSheet,
-  openDocumentTab, presentInvoiceDocument, downloadInvoicePdf as saveInvoicePdf, PENDING_APPROVAL_MARK,
+  openDocumentTab, presentInvoiceDocument, downloadInvoicePdf as saveInvoicePdf, PENDING_APPROVAL_MARK, PENDING_APPROVAL_MESSAGE,
   useStores,
   useDepartments,
   daysUntilDue, dueDateLabel, isFinishedStatus, isOrder, readyBlockReason,
-  paymentsAwaitingReview, paymentReviewLabel, reviewPayment, clarifyPayment, hasFlaggedPayment,
+  paymentsAwaitingReview, paymentReviewLabel, reviewPayment, clarifyPayment, hasFlaggedPayment, discountHoldsApproval,
 } from './utils/oms';
 import { startVisiblePolling } from './utils/polling';
 import { DEPARTMENT_FIELDS, departmentConfig, missingDepartmentDetails } from './config/departmentFields';
@@ -82,7 +82,7 @@ const OMS_SESSION_KEY = 'twif_oms_session';
 // gates cannot fall out of sync (see the account-approval route on the
 // server, which enforces this too).
 const canApproveInvoice = (invoice, releasePercent = DEFAULT_RELEASE_PERCENT) => (
-  isFullyPaid(invoice) || paidPercent(invoice) >= releasePercent
+  !discountHoldsApproval(invoice) && (isFullyPaid(invoice) || paidPercent(invoice) >= releasePercent)
 );
 const tailorDepartmentsOf = (person = {}) => [...new Set([
   ...(Array.isArray(person.tailorDepartments) ? person.tailorDepartments : []),
@@ -2769,8 +2769,10 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
     setRowNotice('');
     if (!invoice.email) { setRowNotice(`${invoice.invoiceNumber} has no customer email on record.`); return; }
     try {
-      await api.post('/oms/invoices/send-email', { ...invoiceDocumentPayload(invoice), recipientEmail: invoice.email, createdByName: currentRole?.name });
-      setRowNotice(`${invoice.invoiceNumber} was resent to ${invoice.email}.`);
+      if (discountHoldsApproval(invoice)) { setRowNotice(PENDING_APPROVAL_MESSAGE); return; }
+      const response = await api.post('/oms/invoices/send-email', { ...invoiceDocumentPayload(invoice), recipientEmail: invoice.email, createdByName: currentRole?.name });
+      // The server holds back an email for a discount nobody has approved yet.
+      setRowNotice(response.data?.data?.discountPending ? PENDING_APPROVAL_MESSAGE : `${invoice.invoiceNumber} was resent to ${invoice.email}.`);
     } catch (error) {
       setRowNotice(error.response?.data?.message || `Could not resend ${invoice.invoiceNumber}.`);
     }
@@ -4006,6 +4008,7 @@ function NewInvoiceView({ currentRole, onInvoiceSent, prefillCustomer, onCancel 
         trackingUrl: payload.trackingUrl,
       });
       setMessage(response.data.message || (skipEmail ? 'Invoice saved' : 'Invoice email sent'));
+      if (response.data?.data?.discountPending && !skipEmail) setMessageIsError(true);
     } catch (error) {
       const failure = error.response?.data;
       setMessageIsError(true);
@@ -4602,7 +4605,7 @@ function PaymentsView({ sentInvoices = [], onApproveInvoice, releasePercent }) {
                           <AlertCircle size={11} /> Flag
                         </button>
                         <button type="button" onClick={() => approveWithFeedback(invoice)} disabled={isInvoiceApproved(invoice) || !canApproveInvoice(invoice, releasePercent)}
-                          title={!isInvoiceApproved(invoice) && !canApproveInvoice(invoice, releasePercent) ? `Needs ${releasePercent ?? DEFAULT_RELEASE_PERCENT}% paid before it can be approved` : undefined}
+                          title={!isInvoiceApproved(invoice) && !canApproveInvoice(invoice, releasePercent) ? (discountHoldsApproval(invoice) || `Needs ${releasePercent ?? DEFAULT_RELEASE_PERCENT}% paid before it can be approved`) : undefined}
                           style={{ padding: '5px 10px', border: '1px solid', borderColor: isInvoiceApproved(invoice) ? '#c3e8d4' : '#1a1611', borderRadius: 6, background: isInvoiceApproved(invoice) ? '#f0faf4' : '#1a1611', color: isInvoiceApproved(invoice) ? '#2a7d4f' : '#fff', fontSize: 12, fontWeight: 600, cursor: isInvoiceApproved(invoice) ? 'default' : 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
                           <CheckCircle size={11} /> {isInvoiceApproved(invoice) ? 'Approved' : 'Approve'}
                         </button>
@@ -4872,6 +4875,8 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
       measurementDetails: sheet.measurementDetails || {},
       items: sheetItems.map((item, index) => ({
         key: `edit-item-${index}`,
+        // Which garment on the saved sheet this is, so the server can tell a garment taken off from one kept.
+        sourceIndex: index,
         item: item.item || '',
         pieces: toNumber(item.pieces) || 1,
         delivery: item.delivery || todayIso(),
@@ -4951,7 +4956,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
     }));
   };
 
-  const addItem = () => setSheetForm((current) => ({ ...current, items: [...current.items, emptyOrderItem()] }));
+  const addItem = () => setSheetForm((current) => ({ ...current, items: [...current.items, editingSheet?.resubmit ? { ...emptyOrderItem(), isNew: true } : emptyOrderItem()] }));
 
   const removeItem = (index) => setSheetForm((current) => ({
     ...current,
@@ -5285,6 +5290,9 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
           measurements: orderSheet.measurements,
           measurementDetails: orderSheet.measurementDetails,
           items: orderSheet.items.map((item) => ({
+            ...(item.isNew
+              ? { isNew: true, item: item.item, pieces: item.pieces, fabrics: item.fabrics, fabric: item.fabric, fabricId: item.fabricId, fabricUnit: item.fabricUnit, fabricRequirement: item.fabricRequirement }
+              : { sourceIndex: item.sourceIndex }),
             departments: item.departments,
             departmentFields: item.departmentFields,
             designNotes: item.designNotes,
@@ -5402,6 +5410,8 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
   // order note stay as they are.
   const resubmitting = Boolean(editingSheet?.resubmit);
   const invoiceItemsLocked = resubmitting || (Boolean(linkedInvoice?.items?.length) && !editingSheet);
+  // On a stopped order an Owner or Admin can still add garments or take them off; a Store Manager cannot.
+  const canChangeGarments = currentRole?.id !== 'store_manager' && (!resubmitting || ['owner', 'admin'].includes(currentRole?.id));
 
   return (
     <div className="os-page">
@@ -5416,7 +5426,9 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
           <div>
             <h2>{editingSheet ? 'Edit Order Sheet' : 'Order Sheet'}</h2>
             <p>{resubmitting
-              ? 'Production was stopped on this order. Correct the measurements, fit note, departments, delivery date, design notes or style references, then resubmit.'
+              ? (['owner', 'admin'].includes(currentRole?.id)
+                ? 'Production was stopped on this order. Correct the measurements, fit note, departments, delivery date, design notes or style references, add garments or take them off, then resubmit.'
+                : 'Production was stopped on this order. Correct the measurements, fit note, departments, delivery date, design notes or style references, then resubmit.')
               : editingSheet ? 'Correct the items and department details before Production assigns a tailor.' : 'Create the order sheets here.'}</p>
           </div>
         </div>
@@ -5642,7 +5654,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                   <strong>Item {index + 1}</strong>
                   <p>Garment, quantity, delivery and design notes for this piece</p>
                 </div>
-                {sheetForm.items.length > 1 && currentRole?.id !== 'store_manager' && !resubmitting ? (
+                {sheetForm.items.length > 1 && canChangeGarments ? (
                   <button type="button" className="os-item-remove" onClick={() => removeItem(index)}>
                     <Trash2 size={13} strokeWidth={1.8} /> Remove
                   </button>
@@ -5652,11 +5664,11 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
               <div className="os-card-body os-grid-3">
                 <label className="os-field">
                   <span>Item / Garment</span>
-                  <input value={orderItem.item} onChange={(event) => updateItem(index, { item: event.target.value })} placeholder="e.g. Three-piece suit" readOnly={invoiceItemsLocked} aria-readonly={invoiceItemsLocked || undefined} />
+                  <input value={orderItem.item} onChange={(event) => updateItem(index, { item: event.target.value })} placeholder="e.g. Three-piece suit" readOnly={invoiceItemsLocked && !orderItem.isNew} aria-readonly={(invoiceItemsLocked && !orderItem.isNew) || undefined} />
                 </label>
                 <label className="os-field">
                   <span>No. of Pieces</span>
-                  <input type="number" min="1" value={orderItem.pieces} onChange={(event) => updateItem(index, { pieces: event.target.value })} readOnly={invoiceItemsLocked} aria-readonly={invoiceItemsLocked || undefined} />
+                  <input type="number" min="1" value={orderItem.pieces} onChange={(event) => updateItem(index, { pieces: event.target.value })} readOnly={invoiceItemsLocked && !orderItem.isNew} aria-readonly={(invoiceItemsLocked && !orderItem.isNew) || undefined} />
                 </label>
                 <label className="os-field">
                   <span>Delivery Date</span>
@@ -5735,8 +5747,8 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
                     or two colours — so they are chosen one at a time and each
                     carries how much of it this order needs. Leaving it empty is
                     still fine: the choice is Production's or Inventory's. */}
-                <fieldset className="os-field os-field-full fabric-picker" disabled={resubmitting} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-                  <span>Fabric{resubmitting ? ' (Owner or Admin changes this on the Production page)' : ''}{inventoryLoading ? ' (loading…)' : ''}</span>
+                <fieldset className="os-field os-field-full fabric-picker" disabled={resubmitting && !orderItem.isNew} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+                  <span>Fabric{resubmitting && !orderItem.isNew ? ' (Owner or Admin changes this on the Production page)' : ''}{inventoryLoading ? ' (loading…)' : ''}</span>
 
                   {(orderItem.fabrics || []).length ? (
                     <ul className="fabric-chosen">
@@ -5922,7 +5934,7 @@ function OrderSheetView({ sentInvoices = [], onCreateJob, onOrderSheetUpdated, o
 
           {/* A Store Manager writes the sheet for the items on the invoice and
               cannot add garments the invoice never had. */}
-          {currentRole?.id !== 'store_manager' && !resubmitting ? (
+          {canChangeGarments ? (
             <button className="os-add-item-btn" type="button" onClick={addItem}>
               <Plus size={16} strokeWidth={2} />
               Add more items
