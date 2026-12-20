@@ -11676,3 +11676,7 @@ button.stat.is-link:focus-visible { outline:2px solid #e7a62d; outline-offset:2p
 .push-settings-actions button { border: 0; background: none; padding: 4px 0; font: inherit; font-weight: 700; color: #8a5a08; cursor: pointer; }
 .push-settings-actions button:disabled { opacity: .5; cursor: default; }
 .push-toast { position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 3500; max-width: min(92vw, 420px); padding: 10px 16px; border-radius: 10px; background: #1a1611; color: #fff; font-size: 13px; line-height: 1.4; box-shadow: 0 10px 28px rgba(25, 18, 7, .3); pointer-events: none; }
+
+.week-log-timing { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; vertical-align: middle; }
+.week-log-timing.on-time { background: #e3f3e6; color: #1c7c42; }
+.week-log-timing.delayed { background: #fde8e2; color: #a8341c; }

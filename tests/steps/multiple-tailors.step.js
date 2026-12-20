@@ -87,7 +87,13 @@ When('the {word} {word} assigns the pants as follows:', async function (a, b, ta
 Then('the pants should be saved with those three tailors, pieces and due dates', async function () {
   expect(this.attempt.status(), JSON.stringify(this.attemptBody)).toBe(200);
   const item = await readItem(this);
-  expect(item.tailorAssignments).toEqual(this.mtRows.map((row) => ({ tailor: row.tailor, department: this.mtDept, pieces: row.pieces, dueDate: row.dueDate })));
+  // Each line also carries the day it was handed over; that is checked on its own.
+  expect(item.tailorAssignments.map(({ tailor, department, pieces, dueDate }) => ({ tailor, department, pieces, dueDate })))
+    .toEqual(this.mtRows.map((row) => ({ tailor: row.tailor, department: this.mtDept, pieces: row.pieces, dueDate: row.dueDate })));
+  for (const line of item.tailorAssignments) {
+    expect(line.allocations.map((batch) => batch.pieces)).toEqual([line.pieces]);
+    expect(Number.isNaN(Date.parse(line.assignedAt))).toBe(false);
+  }
   // There is no due date for the garment as a whole.
   expect(item.tailorDueDate || '').toBe('');
 });

@@ -12,7 +12,7 @@ Then('the week should list that job with its customer, invoice number and comple
   const job = panel.locator('.week-log-job', { hasText: this.readyInvoice });
   await expect(job).toBeVisible({ timeout: 15000 });
   await expect(job).toContainText(this.readyCustomer);
-  await expect(job).toContainText(/Completed \d{2} \w{3} \d{4}/);
+  await expect(job).toContainText(/[Cc]ompleted \d{2} \w{3} \d{4}/);
 });
 
 Then('the job should show the department that was worked and the item', async function () {

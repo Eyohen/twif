@@ -85,10 +85,10 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
   const completedPieces = completedJobs.reduce((sum, job) => sum + (job.pieces || 1), 0);
   const activePieces = activeJobs.reduce((sum, job) => sum + tailorPiecesOnJob(job, tailorName), 0);
 
-  // When each job was finished and how long it took: from the order sheet being
-  // raised to the day it was finished.
+  // When each job was finished and how long it took: from the day the work was given
+  // to the tailor to the day it was finished.
   const daysTaken = (job) => {
-    const started = new Date(job.startedOn || job.completedAt);
+    const started = new Date(job.allocatedAt || job.completedAt);
     const finished = new Date(job.completedAt);
     return Number.isNaN(started.valueOf()) || Number.isNaN(finished.valueOf()) ? null : Math.max(1, Math.round((finished - started) / 86400000));
   };
