@@ -749,9 +749,9 @@ function OwnerOverview({ role = 'owner', sentInvoices = [], productionJobs = [],
         ))}
         {period === 'custom' && (
           <div className="owner-custom-range">
-            <input type="date" value={customFrom} max={customTo} onChange={e => setCustomFrom(e.target.value)} placeholder="From" />
+            <input type="date" aria-label="From date" value={customFrom} max={customTo} onChange={e => setCustomFrom(e.target.value)} placeholder="From" />
             <span>→</span>
-            <input type="date" value={customTo} min={customFrom} max={todayIso()} onChange={e => setCustomTo(e.target.value)} placeholder="To" />
+            <input type="date" aria-label="To date" value={customTo} min={customFrom} max={todayIso()} onChange={e => setCustomTo(e.target.value)} placeholder="To" />
           </div>
         )}
       </div>
@@ -760,13 +760,13 @@ function OwnerOverview({ role = 'owner', sentInvoices = [], productionJobs = [],
           // A caption only appears where there is an earlier window to measure
           // against; the last three are counts of how things stand today, which
           // nothing in the period before them speaks to.
-          ['Total Revenue', figures === null ? '…' : money.format(receivedRevenue), changeLabel(receivedChange) || 'Payments recorded in this period', 'green', '▣', ['Invoices', { status: 'Revenue' }]],
-          ['Total Invoice', figures === null ? '…' : money.format(invoicedFigure), changeLabel(revenueChange) || 'No earlier period to compare', 'gold', '▣', ['Invoices', { status: 'All', period: 'all' }]],
+          ['Total Revenue', figures === null ? '…' : money.format(receivedRevenue), changeLabel(receivedChange) || 'Payments recorded in this period', 'green', '▣', ['Invoices', { status: 'Revenue', ...ordersPeriodParams }]],
+          ['Total Invoice', figures === null ? '…' : money.format(invoicedFigure), changeLabel(revenueChange) || 'No earlier period to compare', 'gold', '▣', ['Invoices', { status: 'All', ...ordersPeriodParams }]],
           ['Total Orders', periodOrders.length, changeLabel(changeAgainst(periodOrders.length, priorOrders.length)) || 'Paid or part-paid invoices', 'gold', '▤', ['Orders', { filter: 'Orders', ...ordersPeriodParams }]],
-          ['Completed Jobs', completedCount, changeLabel(completedChange) || 'Finished in this period', 'green', '▥', ['Orders', { filter: 'Ready for Collection' }]],
+          ['Completed Jobs', completedCount, changeLabel(completedChange) || 'Finished in this period', 'green', '▥', ['Orders', { filter: 'Ready for Collection', ...ordersPeriodParams }]],
           ['Active Customers', customers.length, 'On the books now', 'blue', '♙', ['Customers', { filter: 'All Customers' }]],
           ['Low Stock Items', lowStock.length, lowStock.length ? 'At or below threshold' : 'Nothing below threshold', 'red', '△', ['Inventory', { stock: 'alerts' }]],
-          ['Outstanding Payments', money.format(outstanding), `${filteredInvoices.filter((invoice) => invoice.paymentStatus !== 'Fully Paid').length} invoices not settled`, 'red', '▣', ['Invoices', { status: 'AwaitingPayment' }]],
+          ['Outstanding Payments', money.format(outstanding), `${filteredInvoices.filter((invoice) => invoice.paymentStatus !== 'Fully Paid').length} invoices not settled`, 'red', '▣', ['Invoices', { status: 'AwaitingPayment', ...ordersPeriodParams }]],
         ].map(([label, value, change, tone, icon, target], index) => <article
           className={`owner-kpi tone-${tone}${target ? ' is-link' : ''}`}
           key={label}

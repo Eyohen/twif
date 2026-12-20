@@ -37,3 +37,9 @@ Then('that page should show the dates this year starts and ends', async function
   await expect(group.getByRole('button', { name: 'This Year', exact: true })).toHaveAttribute('aria-pressed', 'true', { timeout: 20000 });
   void year;
 });
+
+When('I set the Overview custom dates to {word} and {word}', async function (from, to) {
+  const group = this.page.locator('.owner-period-filter');
+  await group.getByLabel('From date').fill(from);
+  await group.getByLabel('To date').fill(to);
+});
