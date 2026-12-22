@@ -188,7 +188,7 @@ When('I choose all time for the lead-time figures', async function () {
 });
 const percent = (value) => (value === null || value === undefined ? '—' : `${value}%`);
 const matchServer = async (world) => {
-  const { data } = await stats(world, 'Store Manager', world.ltRange || {});
+  const { data } = await stats(world, world.role === 'Production Manager' ? 'Production Manager' : 'Store Manager', world.ltRange || {});
   await expect(ownPanel(world).locator('.lead-time-card strong').first()).toHaveText(String(data.total.ready), { timeout: 15000 });
   expect(await ownFigures(world)).toEqual({
     ready: String(data.total.ready), onTime: String(data.total.onTime), delayed: String(data.total.delayed),
@@ -228,4 +228,21 @@ Then('every store should show no orders ready', async function () {
   const rows = this.page.locator('.lead-time-table tbody tr');
   await expect(rows.first()).toBeVisible({ timeout: 20000 });
   await expect.poll(async () => (await rows.locator('td:nth-child(2)').allInnerTexts()).every((value) => value.trim() === '0'), { timeout: 15000 }).toBe(true);
+});
+
+Then('the Overview should show the Lead-Time Performance for all stores', async function () {
+  const panel = this.page.locator('.lead-time-panel[aria-label="Lead-Time Performance"]');
+  await expect(panel).toBeVisible({ timeout: 20000 });
+  const { data } = await stats(this, 'Production Manager');
+  await expect(panel.locator('.lead-time-card').nth(0).locator('strong')).toHaveText(String(data.total.ready), { timeout: 15000 });
+  await expect(panel.locator('.lead-time-card').nth(2).locator('strong')).toHaveText(String(data.total.delayed));
+  await expect(panel).toContainText('Orders Production marked Ready');
+  expect(data.stores.length).toBeGreaterThan(1);
+});
+Then("the Production Manager's lead-time figures should equal the Owner's", async function () {
+  const mine = await stats(this, 'Production Manager');
+  const owners = await stats(this, 'Owner');
+  expect(mine.status).toBe(200);
+  expect(mine.data.total).toEqual(owners.data.total);
+  expect(mine.data.stores.map((entry) => entry.store)).toEqual(owners.data.stores.map((entry) => entry.store));
 });

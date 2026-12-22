@@ -64,7 +64,6 @@ Feature: Store Manager lead time, On Time or Delayed
     Examples:
       | role               |
       | Accountant         |
-      | Production Manager |
       | Tailor             |
 
   Scenario: A Store Manager can filter their lead-time performance by a custom date range
@@ -92,3 +91,16 @@ Feature: Store Manager lead time, On Time or Delayed
       | role          |
       | Owner         |
       | Administrator |
+
+  Scenario: The Production Manager's Overview shows Lead-Time Performance for every store
+    Given an order with a delivery date yesterday that Production has marked ready
+    And I am signed in as the Production Manager
+    Then the Overview should show the Lead-Time Performance for all stores
+    When I choose a custom lead-time range in January 2020
+    Then the lead-time figures should show no orders and no percentages
+    When I choose all time for the lead-time figures
+    Then the lead-time figures should match the server for all time
+
+  Scenario: The Production Manager's lead-time statistics are the same as the Owner's
+    Given an order with a delivery date yesterday that Production has marked ready
+    Then the Production Manager's lead-time figures should equal the Owner's

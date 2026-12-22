@@ -8,6 +8,7 @@ import { Status } from '../../components/oms/Common';
 import ItemDetailsPage from './ItemDetailsPage';
 import EditItemPage from './EditItemPage';
 import OwnerInventoryApprovalsPage from '../owner/InventoryApprovalsPage';
+import StockAdjustmentsPage from './StockAdjustmentsPage';
 import AssignFabricPage, { ordersNeedingFabric } from './AssignFabricPage';
 import ImageLightbox from '../../components/oms/ImageLightbox';
 
@@ -45,6 +46,17 @@ export default function InventoryListPage({ currentRole, ownerMode = false, read
   const [editingItem, setEditingItem] = useState(null);
   const [approvalRequest, setApprovalRequest] = useState(null);
   const [showApprovals, setShowApprovals] = useState(false);
+  // The Inventory Manager's own list of stock adjustments waiting for approval.
+  const [showAdjustments, setShowAdjustments] = useState(false);
+  const [pendingAdjustments, setPendingAdjustments] = useState(0);
+  const mayAdjust = !readOnly && !ownerMode;
+  const countPendingAdjustments = useCallback(() => {
+    if (!mayAdjust) return;
+    api.get('/oms/inventory-edit-requests', { params: { status: 'Pending Owner Approval' } })
+      .then((response) => setPendingAdjustments((response.data?.data?.requests || []).filter((request) => request.adjustment).length))
+      .catch(() => {});
+  }, [mayAdjust]);
+  useEffect(() => { countPendingAdjustments(); }, [countPendingAdjustments]);
   const kpiRef = useRef(null);
   // Storage first, then every active store — a fixed location list rather
   // than free text, so filtering by location can be an exact match.
@@ -247,6 +259,7 @@ export default function InventoryListPage({ currentRole, ownerMode = false, read
     URL.revokeObjectURL(url);
   };
 
+  if (showAdjustments) return <StockAdjustmentsPage onBack={() => { setShowAdjustments(false); countPendingAdjustments(); }} onChanged={countPendingAdjustments} />;
   if (showApprovals) return <OwnerInventoryApprovalsPage currentRole={currentRole} onBack={() => setShowApprovals(false)} />;
   if (showAssignFabric) {
     // Stock and the orders are read again after every release, so what is
@@ -272,7 +285,7 @@ export default function InventoryListPage({ currentRole, ownerMode = false, read
           setEditingItem(null);
           setMessage(`${updated.name} was updated.`);
         }}
-        onSubmitted={(request) => { setApprovalRequest(request); setEditingItem(null); }}
+        onSubmitted={(request) => { setApprovalRequest(request); setEditingItem(null); countPendingAdjustments(); }}
       />
     );
   }
@@ -324,6 +337,15 @@ export default function InventoryListPage({ currentRole, ownerMode = false, read
               style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '9px 16px', background: '#c97b08', color: '#fff', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}
             >
               <Package size={14} /> Assign Fabric{waitingForFabric ? ` (${waitingForFabric})` : ''}
+            </button>
+          )}
+          {mayAdjust && (
+            <button
+              type="button"
+              onClick={() => setShowAdjustments(true)}
+              style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '9px 16px', background: '#fff', border: '1px solid #ddd5c8', borderRadius: 8, color: '#5a4e42', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}
+            >
+              <Edit2 size={14} /> My Stock Adjustments{pendingAdjustments ? ` (${pendingAdjustments})` : ''}
             </button>
           )}
           {ownerMode && (

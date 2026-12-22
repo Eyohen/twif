@@ -7,6 +7,7 @@ const rangeFor = (label) => {
   const now = new Date(); now.setHours(12, 0, 0, 0);
   const y = now.getFullYear(); const m = now.getMonth(); const d = now.getDate();
   const day = (yy, mm, dd) => iso(new Date(yy, mm, dd, 12));
+  if (label === 'January 2020') return ['2020-01-01', '2020-01-31'];
   if (label === 'Yesterday') return [day(y, m, d - 1), day(y, m, d - 1)];
   if (label === 'This Week') { const monday = d - ((now.getDay() + 6) % 7); return [day(y, m, monday), day(y, m, monday + 6)]; }
   if (label === 'Last Week') { const monday = d - ((now.getDay() + 6) % 7) - 7; return [day(y, m, monday), day(y, m, monday + 6)]; }

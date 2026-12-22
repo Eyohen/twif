@@ -1,0 +1,49 @@
+Feature: The Inventory Manager can see, change and recall their pending stock adjustments
+  Every addition or deduction sent for approval is listed for the Inventory Manager with its
+  item, type, quantity, store, date and status. Until the Owner or Admin decides, it can be
+  edited or recalled; after that it is locked.
+
+  Scenario: Pending adjustments are listed with their details
+    Given the Inventory Manager has sent an addition of 10 yards and a deduction of 2 yards for different items
+    And I am signed in as the Inventory Manager
+    When I open My Stock Adjustments
+    Then both adjustments should be listed as pending with item, type, quantity, store and date
+
+  Scenario: A pending adjustment can be edited
+    Given the Inventory Manager has sent an addition of 10 yards and a deduction of 2 yards for different items
+    And I am signed in as the Inventory Manager
+    When I open My Stock Adjustments
+    And I edit the addition to a deduction of 3 yards
+    Then that adjustment should read Deduction of 3 and still be pending
+    And the Owner should see the updated request waiting
+
+  Scenario: A recalled adjustment leaves the approval queue
+    Given the Inventory Manager has sent an addition of 10 yards and a deduction of 2 yards for different items
+    And I am signed in as the Inventory Manager
+    When I open My Stock Adjustments
+    And I recall the addition
+    Then the addition should no longer be in the pending list
+    And the Owner should no longer see it waiting
+    And the Owner approving it should be refused as recalled
+    And the stock should be unchanged
+
+  Scenario: An approved adjustment is locked
+    Given the Inventory Manager has sent an addition of 10 yards and a deduction of 2 yards for different items
+    When the Owner approves the addition
+    Then the stock of that item should have gone up by 10
+    And the Inventory Manager changing or recalling it should be refused as already approved
+
+  Scenario: Two adjustments to the same item both count when approved
+    Given the Inventory Manager has sent two additions of 5 yards for the same item
+    When the Owner approves both
+    Then the stock of that item should have gone up by 10
+
+  Scenario Outline: The <role> cannot change or recall the Inventory Manager's adjustment
+    Given the Inventory Manager has sent an addition of 10 yards and a deduction of 2 yards for different items
+    Then the <role> changing or recalling it should be refused as not allowed
+
+    Examples:
+      | role           |
+      | Owner          |
+      | Administrator  |
+      | Store Manager  |

@@ -8,7 +8,7 @@ import { api } from '../../lib/api';
 // Manager gets their own store and nobody else's.
 const percent = (value) => (value === null || value === undefined ? '—' : `${value}%`);
 
-export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '', to: reportTo = '' }) {
+export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '', to: reportTo = '', audience = 'store' }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   // On a Store Manager's own Overview the section has a range of its own: all
@@ -36,9 +36,11 @@ export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '
       <Timer size={16} strokeWidth={1.5} style={{ color: '#c97b08' }} />
       <div>
         <strong>{own ? 'Lead-Time Performance' : 'Store Manager Lead-Time Performance'}</strong>
-        <p>{own && scope === 'custom' && (customFrom || customTo)
-          ? `Orders marked Ready ${customFrom ? `from ${customFrom} ` : ''}${customTo ? `to ${customTo} ` : ''}against the delivery date you chose.`
-          : 'Orders marked Ready, against the delivery date the Store Manager chose.'}</p>
+        <p>{audience === 'production'
+          ? `Orders Production marked Ready${scope === 'custom' && (customFrom || customTo) ? ` ${customFrom ? `from ${customFrom} ` : ''}${customTo ? `to ${customTo}` : ''}` : ''}, against the delivery date the Store Manager chose. All stores.`
+          : own && scope === 'custom' && (customFrom || customTo)
+            ? `Orders marked Ready ${customFrom ? `from ${customFrom} ` : ''}${customTo ? `to ${customTo} ` : ''}against the delivery date you chose.`
+            : 'Orders marked Ready, against the delivery date the Store Manager chose.'}</p>
       </div>
       {own ? (
         <div className="lead-time-range" style={{ marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>

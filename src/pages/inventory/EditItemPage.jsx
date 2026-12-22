@@ -95,6 +95,8 @@ export default function EditItemPage({ item, currentRole, types = [], onCancel, 
     try {
       const response = await api.post(`/oms/fabrics/${item.id}/edit-requests`, {
         proposedChanges: { stockByStore: { ...(item.stockByStore || {}), [adjustStore]: nextQuantity } },
+        // The movement itself, so it can be listed, changed and recalled as an addition or deduction.
+        adjustment: { action: adjustAction, amount: adjustAmountNumber, store: adjustStore, note: reason.trim() },
         // The server only stores the resulting total, not the movement — the
         // action and amount are folded into the reason so the Owner reviews
         // an "Add 20 yards" / "Deduct 5 yards" request, not a bare number.

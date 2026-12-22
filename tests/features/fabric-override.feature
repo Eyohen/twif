@@ -83,3 +83,9 @@ Feature: Owner and Admin can correct fabric the Inventory Manager has allocated
     Then the first fabric should be back in stock
     And the order should record only the other fabric
     And the other fabric should have 3 yards less in stock
+
+  Scenario: Approving and releasing the same fabric again does not fail with "Resource already exists"
+    Given the Inventory Manager has allocated 4 yards of one fabric to an order
+    And the order's own record of that fabric has been reset but the allocation record remains
+    When the Owner approves and releases 2 yards of the same fabric to that garment
+    Then the release should succeed and the garment should show the fabric released

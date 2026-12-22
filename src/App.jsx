@@ -1514,6 +1514,9 @@ function ProductionOverview({ productionJobs = [], onNavigate }) {
         <Stat label="Ready" value={String(readyJobs.length)} detail="Awaiting collection or handoff" onClick={() => onNavigate?.('Production', { filter: 'Ready' })} />
       </section>
 
+      {/* How well Production keeps the delivery dates: orders marked Ready on or before the date are On Time, after it Delayed. */}
+      <LeadTimePerformance mode="own" audience="production" />
+
       <section className="production-overview-grid">
         <PriorityProductionQueue
           productionJobs={productionJobs}
@@ -9753,6 +9756,7 @@ const notificationDestination = (item, role) => {
     // Owner/Admin land straight on the approvals queue rather than the
     // generic item list — that's the only place these three actually mean
     // anything to them.
+    case 'inventory_edit_recalled':
     case 'inventory_edit_requested':
       return { view: 'Inventory', params: ['owner', 'admin'].includes(role) ? { tab: 'approvals' } : (fabricId ? { item: fabricId } : undefined) };
     case 'inventory_edit_approved':

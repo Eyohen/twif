@@ -232,3 +232,33 @@ When('the Owner revokes only the first fabric through the API', async function (
   expect(response.ok(), JSON.stringify(await response.json().catch(() => ({})))).toBe(true);
   await owner.dispose();
 });
+
+// The order's own note of the fabric cleared (as when a sheet is edited and sent again)
+// while the stock record of it is still held.
+Given("the order's own record of that fabric has been reset but the allocation record remains", async function () {
+  const { createRequire } = await import('node:module');
+  const serverRequire = createRequire(new URL('../../../server/package.json', import.meta.url));
+  serverRequire('dotenv').config({ path: new URL('../../../server/.env', import.meta.url).pathname });
+  const db = serverRequire('./models');
+  const invoice = await db.SentInvoice.findOne({ where: { invoiceNumber: this.fabricInvoice } });
+  const payload = JSON.parse(JSON.stringify(invoice.payload));
+  const item = payload.orderSheet.items[0];
+  item.fabricAllocated = false;
+  delete item.fabricAllocations;
+  item.fabrics = [];
+  invoice.set('payload', payload);
+  invoice.changed('payload', true);
+  await invoice.save();
+  await db.sequelize.close();
+});
+When('the Owner approves and releases {int} yards of the same fabric to that garment', async function (yards) {
+  const owner = await this.api('Owner');
+  this.attempt = await owner.post(`${API_URL}/oms/fabrics/allocate`, {
+    data: { trackingToken: this.fabricToken, itemIndex: 0, itemName: 'Fabric suit', tailorName: ACCOUNTS.Tailor.name, fabrics: [{ fabricId: this.firstFabric, quantity: yards }] },
+  });
+  await owner.dispose();
+});
+Then('the release should succeed and the garment should show the fabric released', async function () {
+  expect(this.attempt.status(), JSON.stringify(await this.attempt.json().catch(() => ({})))).toBe(200);
+  expect((await readOrder(this)).orderSheet.items[0].fabricAllocated).toBe(true);
+});
