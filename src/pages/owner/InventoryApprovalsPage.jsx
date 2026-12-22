@@ -20,7 +20,7 @@ function ChangePill({ fieldKey, value, stores }) {
     <span style={{
       display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px',
       background: '#faf7f3', border: '1px solid #eee5da', borderRadius: 6,
-      fontSize: 11, marginRight: 4, marginBottom: 4,
+      fontSize: 11, whiteSpace: 'nowrap',
     }}>
       <span style={{ color: '#8a7a6a', fontWeight: 500 }}>{label}:</span>
       <span style={{ color: '#1a1611', fontWeight: 700 }}>{String(value)}</span>
@@ -292,16 +292,12 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
         ) : (
           <>
             {/* Desktop Table */}
-            <div style={{ overflowX: 'auto' }} className="um-table-wrap">
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <div className="um-table-wrap ia-wrap">
+              <table className="ia-table" aria-label="Inventory edit requests">
                 <thead>
                   <tr>
                     {[...(selecting ? ['Select'] : []), 'Item', 'Requested By', 'Proposed Changes', 'Reason', 'Status', 'Submitted', 'Actions'].map((h) => (
-                      <th key={h} style={{
-                        textAlign: 'left', padding: '11px 14px', fontSize: 11,
-                        color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.08em',
-                        background: '#faf7f3', borderBottom: '1px solid #eee5da',
-                      }}>{h === 'Select' ? <span className="visually-hidden">Select</span> : h}</th>
+                      <th key={h}>{h === 'Select' ? <span className="visually-hidden">Select</span> : h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -317,7 +313,7 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
                       onMouseLeave={e => e.currentTarget.style.background = request.status === 'Pending Owner Approval' ? '#fffdf8' : ''}
                     >
                       {selecting ? (
-                        <td style={{ padding: '12px 14px', width: 36 }}>
+                        <td className="ia-select">
                           {/* Only a request still awaiting a decision can be ticked. */}
                           {isPending(request) ? (
                             <input
@@ -329,7 +325,7 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
                           ) : null}
                         </td>
                       ) : null}
-                      <td style={{ padding: '12px 14px' }}>
+                      <td className="ia-item">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <span style={{
                             width: 32, height: 32, borderRadius: 8, background: '#fff0df',
@@ -340,17 +336,17 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
                           <strong style={{ fontSize: 13, color: '#1a1611' }}>{request.fabric?.name || 'Inventory Item'}</strong>
                         </div>
                       </td>
-                      <td style={{ padding: '12px 14px', fontSize: 13, color: '#8a7a6a' }}>{request.requestedBy}</td>
-                      <td style={{ padding: '12px 14px' }}>
-                        <div style={{ display: 'flex', flexWrap: 'wrap' }}>
+                      <td className="ia-by">{request.requestedBy}</td>
+                      <td className="ia-changes">
+                        <div className="ia-pills">
                           {Object.entries(request.proposedChanges || {}).map(([key, value]) => (
                             <ChangePill key={key} fieldKey={key} value={value} stores={stores} />
                           ))}
                         </div>
                       </td>
-                      <td style={{ padding: '12px 14px', fontSize: 12, color: '#5a4e42', maxWidth: 220 }}>{request.reason}</td>
-                      <td style={{ padding: '12px 14px' }}><Status>{request.status}</Status></td>
-                      <td style={{ padding: '12px 14px' }}>
+                      <td className="ia-reason">{request.reason}</td>
+                      <td className="ia-status"><Status>{isPending(request) ? 'Pending' : request.status}</Status></td>
+                      <td className="ia-date">
                         <span style={{ display: 'block', fontSize: 13, color: '#5a4e42' }}>
                           {new Date(request.createdAt).toLocaleDateString('en-GB')}
                         </span>
@@ -358,7 +354,7 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
                           {new Date(request.createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
                         </small>
                       </td>
-                      <td style={{ padding: '12px 14px' }}>
+                      <td className="ia-actions">
                         {request.status === 'Pending Owner Approval' ? (
                           <div style={{ display: 'flex', gap: 6 }}>
                             <button
@@ -429,7 +425,7 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
                       ) : null}
                       <strong style={{ fontSize: 14, color: '#1a1611' }}>{request.fabric?.name || 'Inventory Item'}</strong>
                     </div>
-                    <Status>{request.status}</Status>
+                    <Status>{isPending(request) ? 'Pending' : request.status}</Status>
                   </div>
                   <div style={{ marginBottom: 8, display: 'flex', flexWrap: 'wrap' }}>
                     {Object.entries(request.proposedChanges || {}).map(([key, value]) => (

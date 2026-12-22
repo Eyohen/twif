@@ -11712,3 +11712,26 @@ button.stat.is-link:focus-visible { outline:2px solid #e7a62d; outline-offset:2p
   cursor: pointer; padding: 2px 6px; border-radius: 6px;
 }
 .notification-context button:hover { background: #f3e6c4; color: #3d352c; }
+
+/* ── Inventory approvals table ────────────────────────────────────────────
+   Every column keeps its words whole: headings, dates, names and the status
+   stay on one line, the reason wraps between words, the changes stack one to a
+   line, and a screen too narrow for it all scrolls sideways. */
+.os-page .ia-wrap { overflow-x: auto !important; }
+.os-page .ia-table { width: 100%; min-width: 880px; border-collapse: collapse; }
+.os-page .ia-table th,
+.os-page .ia-table td { overflow-wrap: normal; word-break: normal; vertical-align: middle; text-align: left; padding: 11px 10px; }
+.os-page .ia-table th { white-space: nowrap !important; font-size: 11px; color: #8a7a6a; text-transform: uppercase; letter-spacing: .08em; background: #faf7f3; border-bottom: 1px solid #eee5da; }
+.os-page .ia-table tbody tr { border-bottom: 1px solid #f3ede5; }
+.os-page .ia-table .ia-select { width: 36px; }
+.os-page .ia-table .ia-item { min-width: 160px; }
+.os-page .ia-table .ia-item strong { overflow-wrap: break-word; }
+.os-page .ia-table .ia-by { white-space: nowrap !important; font-size: 13px; color: #5a4e42; }
+.os-page .ia-table .ia-changes { min-width: 150px; }
+.os-page .ia-table .ia-pills { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.os-page .ia-table .ia-reason { min-width: 190px; max-width: 260px; font-size: 12px; line-height: 1.45; color: #5a4e42; overflow-wrap: break-word; }
+.os-page .ia-table .ia-status,
+.os-page .ia-table .ia-date,
+.os-page .ia-table .ia-actions { white-space: nowrap !important; }
+.os-page .ia-table .ia-date span { display: block; font-size: 13px; color: #5a4e42; }
+.os-page .ia-table .ia-actions > div { flex-wrap: nowrap; }

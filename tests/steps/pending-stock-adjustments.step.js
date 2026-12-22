@@ -240,3 +240,41 @@ Then('approving it again after reloading should succeed', async function () {
   await owner.dispose();
   expect(await stockOf(this, this.addItem.id)).toBe(520);
 });
+
+Given('the Inventory Manager sent a stock request the old way, with no recorded movement', async function () {
+  const stamp = Date.now().toString().slice(-6);
+  this.oldItem = await makeItem(this, 'Adjust Older', stamp);
+  const inventory = await this.api('Inventory Manager');
+  const response = await inventory.post(`${API_URL}/oms/fabrics/${this.oldItem.id}/edit-requests`, {
+    data: { proposedChanges: { stockByStore: { lekki: 27 } }, reason: 'Add 7 yards at Lekki Store: Older style request' },
+  });
+  const body = await response.json();
+  expect(response.status(), JSON.stringify(body)).toBe(201);
+  this.oldId = body.data.request.id;
+  await inventory.dispose();
+});
+When('I open the Inventory list', async function () {
+  await this.page.goto(`${this.rolePath('Inventory')}`);
+});
+Then(/^the My Stock Adjustments button should show 1 or more pending$/, async function () {
+  await expect(this.page.getByRole('button', { name: /My Stock Adjustments \(\d+\)/ })).toBeVisible({ timeout: 20000 });
+});
+Then('the older request should be listed as a pending addition of 7 yards without an Edit button', async function () {
+  const row = rowFor(this, this.oldItem.name);
+  await expect(row).toBeVisible({ timeout: 20000 });
+  await expect(row).toContainText('Addition');
+  await expect(row).toContainText('+7 yards');
+  await expect(row).toContainText('Lekki Store');
+  await expect(row.getByTestId('adjustment-status')).toHaveText('Pending approval');
+  await expect(row.getByRole('button', { name: /Edit/ })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: /Recall/ })).toHaveCount(1);
+});
+When('I recall the older request', async function () {
+  await rowFor(this, this.oldItem.name).getByRole('button', { name: /Recall/ }).click();
+  await this.page.getByRole('button', { name: 'Recall adjustment' }).click();
+});
+Then('the older request should no longer be in the pending list', async function () {
+  await expect(rowFor(this, this.oldItem.name)).toHaveCount(0, { timeout: 15000 });
+  const pending = (await requestsOf(this)).filter((entry) => entry.status === 'Pending Owner Approval').map((entry) => entry.id);
+  expect(pending).not.toContain(this.oldId);
+});

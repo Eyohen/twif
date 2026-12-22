@@ -53,7 +53,7 @@ export default function InventoryListPage({ currentRole, ownerMode = false, read
   const countPendingAdjustments = useCallback(() => {
     if (!mayAdjust) return;
     api.get('/oms/inventory-edit-requests', { params: { status: 'Pending Owner Approval' } })
-      .then((response) => setPendingAdjustments((response.data?.data?.requests || []).filter((request) => request.adjustment).length))
+      .then((response) => setPendingAdjustments((response.data?.data?.requests || []).length))
       .catch(() => {});
   }, [mayAdjust]);
   useEffect(() => { countPendingAdjustments(); }, [countPendingAdjustments]);

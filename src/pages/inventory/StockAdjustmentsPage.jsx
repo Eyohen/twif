@@ -9,6 +9,15 @@ const PENDING = 'Pending Owner Approval';
 const STATUS_LABEL = { [PENDING]: 'Pending approval', Approved: 'Approved', Rejected: 'Rejected', Recalled: 'Recalled' };
 const TABS = ['Pending', 'All'];
 
+// What a request is, for the list. A movement recorded with it is used; one sent before movements were
+// recorded is read from its reason ("Add 20 yards at Lekki: ..."), and anything else is an item change.
+const movementOf = (request) => {
+  if (request.adjustment) return { ...request.adjustment, recorded: true };
+  const match = /^(Add|Deduct)\s+([\d.,]+)\s+\S+\s+at\s+(.+?):/i.exec(request.reason || '');
+  if (match) return { action: match[1].toLowerCase() === 'add' ? 'add' : 'deduct', amount: Number(match[2].replace(/,/g, '')), storeLabel: match[3], recorded: false };
+  return null;
+};
+
 const when = (value) => {
   const at = new Date(value);
   return Number.isNaN(at.getTime()) ? '—' : at.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -27,7 +36,7 @@ export default function StockAdjustmentsPage({ onBack, onChanged }) {
   const load = () => {
     setLoading(true);
     return api.get('/oms/inventory-edit-requests')
-      .then((response) => setRequests((response.data?.data?.requests || []).filter((request) => request.adjustment)))
+      .then((response) => setRequests(response.data?.data?.requests || []))
       .catch((error) => setMessage({ text: error.response?.data?.message || 'Your adjustments could not be loaded.', tone: 'error' }))
       .finally(() => setLoading(false));
   };
@@ -99,20 +108,21 @@ export default function StockAdjustmentsPage({ onBack, onChanged }) {
             {loading ? <tr><td colSpan={7} style={{ color: '#8a7a6a' }}>Loading…</td></tr> : null}
             {!loading && !shown.length ? <tr><td colSpan={7} style={{ color: '#8a7a6a' }}>{tab === 'Pending' ? 'Nothing is waiting for approval.' : 'You have not sent any stock adjustments yet.'}</td></tr> : null}
             {shown.map((request) => {
-              const move = request.adjustment;
+              const move = movementOf(request);
               const pending = request.status === PENDING;
+              const unit = request.fabric?.unit || '';
               return (
                 <tr key={request.id} data-testid="adjustment-row">
                   <td>{request.fabric?.name || 'Inventory item'}</td>
-                  <td>{move.action === 'add' ? 'Addition' : 'Deduction'}</td>
-                  <td>{move.action === 'add' ? '+' : '−'}{move.amount} {request.fabric?.unit || ''}</td>
-                  <td>{storeName(move.store)}</td>
+                  <td>{move ? (move.action === 'add' ? 'Addition' : 'Deduction') : 'Item details change'}</td>
+                  <td>{move ? `${move.action === 'add' ? '+' : '−'}${move.amount} ${unit}` : '—'}</td>
+                  <td>{move ? (move.store ? storeName(move.store) : move.storeLabel) : '—'}</td>
                   <td>{when(request.createdAt)}</td>
                   <td data-testid="adjustment-status">{STATUS_LABEL[request.status] || request.status}{request.status === 'Rejected' && request.reviewNote ? ` — ${request.reviewNote}` : ''}</td>
                   <td>
                     {pending ? (
                       <span style={{ display: 'inline-flex', gap: 6 }}>
-                        <button type="button" onClick={() => setEditing({ id: request.id, item: request.fabric?.name, unit: request.fabric?.unit, action: move.action, amount: String(move.amount), store: move.store, note: move.note || '' })}><Edit2 size={12} /> Edit</button>
+                        {move?.recorded ? <button type="button" onClick={() => setEditing({ id: request.id, item: request.fabric?.name, unit: request.fabric?.unit, action: move.action, amount: String(move.amount), store: move.store, note: move.note || '' })}><Edit2 size={12} /> Edit</button> : null}
                         <button type="button" onClick={() => setRecalling(request)}><Undo2 size={12} /> Recall</button>
                       </span>
                     ) : <span style={{ color: '#8a7a6a' }}>Locked</span>}
@@ -158,7 +168,7 @@ export default function StockAdjustmentsPage({ onBack, onChanged }) {
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Recall stock adjustment">
           <div className="modal-card" style={{ display: 'grid', gap: 10, padding: 20, maxWidth: 420 }}>
             <h3 style={{ margin: 0 }}>Recall this adjustment?</h3>
-            <p style={{ margin: 0 }}>{recalling.adjustment.action === 'add' ? 'Adding' : 'Deducting'} {recalling.adjustment.amount} {recalling.fabric?.unit} of {recalling.fabric?.name}. It will leave the approval queue and no stock will change.</p>
+            <p style={{ margin: 0 }}>{movementOf(recalling) ? `${movementOf(recalling).action === 'add' ? 'Adding' : 'Deducting'} ${movementOf(recalling).amount} ${recalling.fabric?.unit || ''} of ${recalling.fabric?.name}.` : `The change to ${recalling.fabric?.name}.`} It will leave the approval queue and no stock will change.</p>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button type="button" onClick={() => setRecalling(null)}>Keep it</button>
               <button type="button" onClick={recall} disabled={busy}>{busy ? 'Recalling…' : 'Recall adjustment'}</button>

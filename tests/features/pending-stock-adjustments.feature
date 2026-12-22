@@ -62,3 +62,13 @@ Feature: The Inventory Manager can see, change and recall their pending stock ad
     When the Owner opens the approval queue and then the Inventory Manager edits the addition
     Then the Owner approving the version they saw should be refused as changed
     And approving it again after reloading should succeed
+
+  Scenario: A request sent before adjustments were recorded still shows in the list and can be recalled
+    Given the Inventory Manager sent a stock request the old way, with no recorded movement
+    And I am signed in as the Inventory Manager
+    When I open the Inventory list
+    Then the My Stock Adjustments button should show 1 or more pending
+    When I open My Stock Adjustments
+    Then the older request should be listed as a pending addition of 7 yards without an Edit button
+    When I recall the older request
+    Then the older request should no longer be in the pending list
