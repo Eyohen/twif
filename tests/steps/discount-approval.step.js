@@ -282,3 +282,32 @@ Then('the review page should say Discount Awaiting Approval and the approve butt
   await expect(this.page.getByRole('button', { name: /Approve Completed Payment/ })).toBeDisabled();
   await expect(this.page.getByRole('button', { name: /Approve Partial Payment/ })).toBeDisabled();
 });
+
+Given('the Administrator has approved the discount', async function () {
+  const result = await decide(this, 'Administrator', { decision: 'approve' });
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+});
+
+Then('a document drawn from the invoice for the Store Manager should not carry the watermark', async function () {
+  const html = await documentFor(this, 'Store Manager');
+  expect(html).not.toContain(MARK);
+  expect(html).not.toContain('PENDING APPROVAL');
+});
+
+Then('the Store Manager should be able to email the invoice without it being held', async function () {
+  const client = await this.api('Store Manager');
+  // Saved without sending, so no real email goes out; the hold is read from the answer.
+  const response = await client.post(`${API_URL}/oms/invoices/send-email`, { data: { ...body(this, { discount: true }), skipEmail: true } });
+  const result = await response.json();
+  await client.dispose();
+  expect(response.status(), JSON.stringify(result)).toBeLessThan(300);
+  expect(result.data.discountPending).toBeFalsy();
+  expect(result.message).not.toMatch(/waiting for the discount|cannot be downloaded or shared yet/i);
+});
+
+Then(/^I should see the discount is approved by (\w+) with no approve or reject buttons$/, async function (name) {
+  const panel = this.page.getByTestId('discount-approval');
+  await expect(panel).toContainText('Discount approved', { timeout: 20000 });
+  await expect(panel).toContainText(`Approved by ${name}`);
+  await expect(panel.getByRole('button')).toHaveCount(0);
+});

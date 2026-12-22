@@ -15,6 +15,31 @@ Feature: Collection — the Store Manager tells the customer, then marks the ord
     Then the order should read Collected and be off the collection to-do
     And the customer's own page should show the order as collected
 
+  Scenario: The Store Manager can also mark the order collected from the Order Sheets page
+    Given a Ready order whose customer has no email address
+    And I am signed in as the Store Manager
+    When I open that order from the Order Sheets page
+    Then I should see the Ready for Collection and Mark Collected buttons
+    When I click Ready for Collection
+    And I click Mark Collected
+    Then the order should read Collected and be off the collection to-do
+
+  Scenario: A Ready order is on the collection to-do from the moment Production marks it Ready
+    Given a Ready order whose customer has no email address
+    And I am signed in as the Store Manager
+    When I open the Overview
+    Then the collection to-do should list the order as needing the customer told
+    And the Pending Actions should include the orders to collect
+
+  Scenario: Telling the customer is logged with who and when, on the order and on the to-do
+    Given a Ready order whose customer has no email address
+    And I am signed in as the Store Manager
+    When I open that order from the Orders page
+    And I click Ready for Collection
+    Then the activity log should show Ready for Collection by Bola with a time
+    When I open the Overview
+    Then the collection to-do should list the order as told and waiting
+
   Scenario: Telling the customer twice is stopped unless it is a resend
     Given a Ready order whose customer has no email address
     When the Store Manager tells the customer the order is ready

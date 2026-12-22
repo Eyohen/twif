@@ -7792,14 +7792,18 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                             {(() => {
                               const departmentIsReady = Boolean(item.departmentReady?.[departmentKey]);
                               const readyAt = item.departmentReadyAt?.[departmentKey];
-                              const readyBy = item.departmentReadyBy?.[departmentKey];
+                              // Where this department's pieces are shared, every tailor who has finished their share is
+                              // named, not only the last one (the one who completed the department).
+                              const shareLines = (item.tailorAssignments || []).filter((line) => line.department === departmentKey);
+                              const finishedTailors = [...new Set(shareLines.filter((line) => item.tailorReadyAt?.[line.tailor]).map((line) => line.tailor))];
+                              const readyBy = finishedTailors.length ? finishedTailors.join(', ') : item.departmentReadyBy?.[departmentKey];
                               return (
                                 <div className="department-status" style={{ marginBottom: 8 }}>
                                   <div style={{ fontSize: 11, fontWeight: 700, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Status</div>
                                   <div style={{ fontSize: 13, fontWeight: 700, marginTop: 3, color: departmentIsReady ? '#2a7d4f' : '#b0a090' }}>
                                     {departmentIsReady
                                       ? `Ready${readyBy ? ` · ${readyBy}` : ''}${readyAt ? ` · ${new Date(readyAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`
-                                      : 'Not ready yet'}
+                                      : `Not ready yet${finishedTailors.length ? ` · ${finishedTailors.join(', ')} finished their share` : ''}`}
                                   </div>
                                 </div>
                               );
@@ -9731,6 +9735,10 @@ const notificationDestination = (item, role) => {
       return { view: role === 'store_manager' ? 'Orders' : 'Production', params: invoiceParams };
     case 'tailor_assigned':
       return { view: role === 'tailor' ? 'My Tasks' : 'Production', params: invoiceParams };
+    case 'due_date_changed':
+      return { view: role === 'tailor' ? 'My Tasks' : role === 'store_manager' ? 'Orders' : 'Production', params: invoiceParams };
+    case 'fabric_confirmed':
+      return { view: role === 'inventory_manager' ? 'Overview' : 'Production', params: invoiceParams };
     case 'ready_for_collection':
     case 'order_collected':
       return { view: role === 'store_manager' ? 'Orders' : 'Production', params: invoiceParams };
@@ -9752,6 +9760,7 @@ const notificationDestination = (item, role) => {
       return { view: 'Inventory', params: ['owner', 'admin'].includes(role) ? { tab: 'approvals' } : (fabricId ? { item: fabricId } : undefined) };
     case 'inventory_created':
     case 'low_stock':
+    case 'stock_out':
       return { view: 'Inventory', params: fabricId ? { item: fabricId } : undefined };
     case 'fabric_allocated':
       return { view: role === 'inventory_manager' ? 'Overview' : 'Inventory', params: invoiceNumber ? { allocation: invoiceNumber } : undefined };
@@ -9830,7 +9839,7 @@ function NotificationPanel({ role, currentRole, onNavigate }) {
   const openNotification = (item) => {
     const destination = reachable(item);
     if (!destination) return;
-    onNavigate?.(destination.view, destination.params);
+    onNavigate?.(destination.view, destination.params, { message: item.message });
   };
 
   const isActionable = (item) => Boolean(reachable(item));
@@ -10381,7 +10390,7 @@ function renderView(activeView, role, viewProps = {}) {
       />
     );
   }
-  if (activeView === 'Order Sheets') return <StoreManagerOrderSheetsPage sentInvoices={viewProps.sentInvoices} onNavigate={viewProps.onNavigate} currentRole={viewProps.currentRole} role={role} onInvoiceChanged={viewProps.onInvoiceUpdated} onInvoiceDeleted={viewProps.onInvoiceDeleted} onOrderSheetRemoved={viewProps.onOrderSheetArchived} />;
+  if (activeView === 'Order Sheets') return <StoreManagerOrderSheetsPage sentInvoices={viewProps.sentInvoices} onNavigate={viewProps.onNavigate} currentRole={viewProps.currentRole} role={role} onInvoiceChanged={viewProps.onInvoiceUpdated} onInvoiceDeleted={viewProps.onInvoiceDeleted} onOrderSheetRemoved={viewProps.onOrderSheetArchived} onOrderSheetUpdated={viewProps.onOrderSheetUpdated} />;
   if (activeView === 'Payments') return ['accounts', 'owner', 'admin'].includes(role)
     ? <AccountsPaymentsPage sentInvoices={viewProps.sentInvoices} onInvoiceUpdated={viewProps.onInvoiceUpdated} />
     : <PaymentsView sentInvoices={viewProps.sentInvoices} onApproveInvoice={viewProps.onApproveInvoice} releasePercent={viewProps.releasePercent} />;
@@ -10423,6 +10432,18 @@ function App() {
   const [role, setRole] = useState(restoredSession?.role || null);
   const visibleNav = navByRole[role];
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // What the notification someone opened said, shown at the top of the page it took
+  // them to so they know what they came for. Kept for the visit (and a refresh of it).
+  const [notificationContext, setNotificationContext] = useState(() => {
+    try { return JSON.parse(window.sessionStorage.getItem('twif_notification_context') || 'null'); } catch { return null; }
+  });
+  const rememberNotificationContext = (value) => {
+    setNotificationContext(value);
+    try {
+      if (value) window.sessionStorage.setItem('twif_notification_context', JSON.stringify(value));
+      else window.sessionStorage.removeItem('twif_notification_context');
+    } catch { /* storage unavailable: the heading just lasts this visit */ }
+  };
   // The Production Manager's Shortcuts fold away and scroll on their own, so
   // the main tabs above them never need a scrollbar.
   const [shortcutsOpen, setShortcutsOpen] = useState(true);
@@ -10813,11 +10834,18 @@ function App() {
         // the page being reloaded.
         const savedItems = response?.data?.data?.orderSheet?.items;
         if (!Array.isArray(savedItems) || !Array.isArray(updatedJob.items)) return updatedJob;
-        const withStamps = updatedJob.items.map((item, position) => ({
-          ...item,
-          ...(savedItems[position]?.departmentReady ? { departmentReady: savedItems[position].departmentReady } : {}),
-          ...(savedItems[position]?.departmentReadyAt ? { departmentReadyAt: savedItems[position].departmentReadyAt } : {}),
-        }));
+        // A tailor's copy holds only their own garments, each with its place on the whole order
+        // (`orderPosition`); the saved sheet is read at that place, not at the garment's position in the copy.
+        const withStamps = updatedJob.items.map((item, position) => {
+          const saved = savedItems[Number.isInteger(item?.orderPosition) ? item.orderPosition : position];
+          return {
+            ...item,
+            ...(saved?.departmentReady ? { departmentReady: saved.departmentReady } : {}),
+            ...(saved?.departmentReadyAt ? { departmentReadyAt: saved.departmentReadyAt } : {}),
+            ...(saved?.departmentReadyBy ? { departmentReadyBy: saved.departmentReadyBy } : {}),
+            ...(saved?.tailorReadyAt ? { tailorReadyAt: saved.tailorReadyAt } : {}),
+          };
+        });
         setProductionJobs((current) => current.map((job) => (job.id === jobId ? { ...job, items: withStamps } : job)));
         return { ...updatedJob, items: withStamps };
       })
@@ -10887,6 +10915,7 @@ function App() {
   const [changingPin, setChangingPin] = useState(false);
   const handleLogout = (reason = '') => {
     clearSessionStorage();
+    rememberNotificationContext(null);
     setRole(null);
     setSignedInAccount(null);
     setStaffProfile(null);
@@ -10941,10 +10970,13 @@ function App() {
 
   // `params` lets a dashboard tile land on a view with a filter already applied
   // — e.g. Awaiting Payment opens Invoices already narrowed to unpaid ones.
-  const openView = (view, params) => {
+  const openView = (view, params, context) => {
     setMobileMenuOpen(false);
     const query = params ? `?${new URLSearchParams(params).toString()}` : '';
-    navigate(`/${roleSlug(role)}/${viewSlug(view)}${query}`);
+    const path = `/${roleSlug(role)}/${viewSlug(view)}`;
+    // Opened from a notification: its message goes with the user. Opened any other way: it goes.
+    rememberNotificationContext(context?.message ? { message: String(context.message), path } : null);
+    navigate(`${path}${query}`);
   };
 
   const profileMatch = window.location.pathname.match(/^\/c\/([^/?#]+)\/profile\/?$/);
@@ -11093,6 +11125,13 @@ function App() {
           </div>
         </header>
 
+        {notificationContext?.message && location.pathname.startsWith(notificationContext.path) ? (
+          <div className="notification-context" role="status" data-testid="notification-context">
+            <Bell size={15} aria-hidden="true" />
+            <span title={notificationContext.message}>{notificationContext.message}</span>
+            <button type="button" aria-label="Dismiss notification heading" onClick={() => rememberNotificationContext(null)}>×</button>
+          </div>
+        ) : null}
         <ListsStatusContext.Provider value={{ status: listsStatus, retry: retryLists }}>
         <Routes>
           {(visibleNav || []).map((view) => (

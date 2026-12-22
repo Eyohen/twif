@@ -515,7 +515,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                       <div className="tailor-task-detail-item" key={`${item.item}-${itemIndex}`} style={{ marginBottom: 16 }}>
                         {detailItems.length > 1 ? (
                           <h4 style={{ margin: '0 0 8px', fontSize: 12, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                            Item {itemIndex + 1}: {item.item || 'Unnamed item'}
+                            Item {(Number.isInteger(item.orderPosition) ? item.orderPosition : itemIndex) + 1}: {item.item || 'Unnamed item'}
                             {tailorDueDateFor(item, (item.departments || []).filter((department) => tailorDepartments.includes(department)), tailorName) ? <span style={{ marginLeft: 10, textTransform: 'none', letterSpacing: 0, color: '#a76900' }}>Due {formatDue(tailorDueDateFor(item, (item.departments || []).filter((department) => tailorDepartments.includes(department)), tailorName))}</span> : null}
                           </h4>
                         ) : null}

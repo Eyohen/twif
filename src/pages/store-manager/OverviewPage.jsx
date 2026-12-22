@@ -61,6 +61,11 @@ export default function StoreManagerOverviewPage({ sentInvoices = [], production
     { title: 'Later', note: 'Due after tomorrow', jobs: readyWithDate.filter((job) => deliveryDay(job) > tomorrowKey) },
   ];
   const readyWithoutDate = readyJobs.length - readyWithDate.length;
+  // The collection to-do: every ready order, those the customer still has to be told about first,
+  // then those waiting to be collected, oldest first within each.
+  const collectionTodo = [...readyJobs].sort((a, b) => (Boolean(a.collectionNotifiedAt) - Boolean(b.collectionNotifiedAt))
+    || String(a.delivery || '9999').localeCompare(String(b.delivery || '9999')));
+  const todoToTell = collectionTodo.filter((job) => !job.collectionNotifiedAt).length;
 
   // Each tile opens its page on the period chosen above.
   const carry = periodParams(period, range.from, range.to);
@@ -72,6 +77,7 @@ export default function StoreManagerOverviewPage({ sentInvoices = [], production
   ];
 
   const pendingItems = [
+    { Icon: Package, label: 'Orders to Collect', detail: `${collectionTodo.length} order${collectionTodo.length === 1 ? '' : 's'}${todoToTell ? `, ${todoToTell} to tell` : ''}`, tone: 'green', dest: 'Orders', params: { filter: 'Ready for Collection' } },
     { Icon: AlertCircle, label: 'Awaiting Measurements', detail: `${customersWithoutMeasurements} customers`, tone: 'orange', dest: 'Customers', params: { filter: 'No Measurements' } },
     { Icon: TrendingUp, label: 'Awaiting Payment', detail: `${awaitingPayment.length} invoices`, tone: 'gold', dest: 'Invoices', params: { status: 'AwaitingPayment' } },
     { Icon: FileText, label: 'Waiting for Accounts Approval', detail: `${pendingApproval.length} invoices`, tone: 'purple', dest: 'Invoices', params: { status: 'Pending' } },
@@ -165,12 +171,16 @@ export default function StoreManagerOverviewPage({ sentInvoices = [], production
               </section>
             ))}
             <section aria-label="Collection to-do">
-              <header><strong>To-do</strong><i><CheckCircle size={14} strokeWidth={1.8} /></i></header>
-              {readyJobs.length ? readyJobs.slice(0, 6).map((job) => (
-                <p key={job.invoiceNumber} style={{ cursor: 'pointer', margin: '4px 0' }} onClick={() => onNavigate?.('Orders', { invoice: job.invoiceNumber })}>
-                  <b>{job.invoiceNumber}</b> · {job.customer} — {job.collectionNotifiedAt ? 'customer told, waiting to collect' : 'tell the customer it is ready'}
-                </p>
-              )) : <p>Nothing waiting for collection.</p>}
+              <header><strong>To-do{collectionTodo.length ? ` · ${collectionTodo.length}` : ''}</strong><i><CheckCircle size={14} strokeWidth={1.8} /></i></header>
+              {collectionTodo.length ? <small>{todoToTell ? `${todoToTell} to tell the customer · ` : ''}{collectionTodo.length - todoToTell} waiting to be collected</small> : null}
+              {/* Every ready order is here, not the first few: a task that is not listed cannot be found. */}
+              <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+                {collectionTodo.length ? collectionTodo.map((job) => (
+                  <p key={job.invoiceNumber} style={{ cursor: 'pointer', margin: '4px 0' }} onClick={() => onNavigate?.('Orders', { invoice: job.invoiceNumber })}>
+                    <b>{job.invoiceNumber}</b> · {job.customer} — {job.collectionNotifiedAt ? 'customer told, waiting to collect' : 'tell the customer it is ready'}
+                  </p>
+                )) : <p>Nothing waiting for collection.</p>}
+              </div>
             </section>
             {readyWithoutDate ? <p className="store-overview-empty">{readyWithoutDate} ready order{readyWithoutDate === 1 ? ' has' : 's have'} no delivery date set.</p> : null}
           </div>

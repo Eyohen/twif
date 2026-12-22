@@ -120,3 +120,34 @@ Then('collecting it should be refused until Production marks it Ready', async fu
   const told = await post(this, 'Store Manager', 'ready-for-collection');
   expect(told.status).toBe(409);
 });
+
+When('I open that order from the Order Sheets page', async function () {
+  await this.page.goto(this.rolePath('Order Sheets'));
+  await this.page.getByPlaceholder(/Search by invoice number/i).fill(this.readyInvoice);
+  const row = this.page.locator('.os-sheets-table tbody tr', { hasText: this.readyInvoice }).first();
+  await expect(row).toBeVisible({ timeout: 30000 });
+  await row.click();
+  await expect(this.page.getByText('Order Sheet Details')).toBeVisible({ timeout: 20000 });
+});
+
+When('I open the Overview', async function () {
+  await this.page.goto(this.rolePath('Overview'));
+});
+Then('the collection to-do should list the order as needing the customer told', async function () {
+  const todo = this.page.getByRole('region', { name: 'Collection to-do' });
+  await expect(todo).toContainText(this.readyInvoice, { timeout: 30000 });
+  await expect(todo.locator('p', { hasText: this.readyInvoice })).toContainText('tell the customer it is ready');
+  await expect(todo.locator('header strong')).toContainText(/To-do · \d+/);
+});
+Then('the collection to-do should list the order as told and waiting', async function () {
+  const todo = this.page.getByRole('region', { name: 'Collection to-do' });
+  await expect(todo.locator('p', { hasText: this.readyInvoice })).toContainText('customer told, waiting to collect', { timeout: 30000 });
+});
+Then('the Pending Actions should include the orders to collect', async function () {
+  await expect(this.page.getByText('Orders to Collect', { exact: true })).toBeVisible({ timeout: 20000 });
+});
+Then('the activity log should show Ready for Collection by Bola with a time', async function () {
+  const entry = this.page.getByTestId('collection-actions').locator('li', { hasText: 'Ready for Collection' });
+  await expect(entry).toContainText('Bola');
+  await expect(entry).toContainText(/\d{4}|\d{1,2}:\d{2}/);
+});

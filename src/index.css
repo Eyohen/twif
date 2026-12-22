@@ -11680,3 +11680,35 @@ button.stat.is-link:focus-visible { outline:2px solid #e7a62d; outline-offset:2p
 .week-log-timing { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; vertical-align: middle; }
 .week-log-timing.on-time { background: #e3f3e6; color: #1c7c42; }
 .week-log-timing.delayed { background: #fde8e2; color: #a8341c; }
+
+/* ── Order Sheets list: columns keep a readable width ─────────────────────
+   The wide-table rule above lets every cell break anywhere, which on a laptop
+   crushed the invoice number, store and created date to a few letters a line.
+   Here each column has a floor, the identifiers stay on one line, and a screen
+   that is still too narrow scrolls sideways instead of squeezing the columns. */
+.os-page .os-sheets-wrap { overflow-x: auto !important; }
+.os-page .os-sheets-table { min-width: 1080px; }
+.os-page .os-sheets-table th,
+.os-page .os-sheets-table td { overflow-wrap: normal; vertical-align: top; }
+.os-page .os-sheets-table th { white-space: nowrap !important; }
+.os-page .os-sheets-table td:nth-child(1),
+.os-page .os-sheets-table td:nth-child(8) { white-space: nowrap !important; }
+.os-page .os-sheets-table td:nth-child(2) { min-width: 130px; }
+.os-page .os-sheets-table td:nth-child(3) { min-width: 150px; overflow-wrap: break-word; }
+.os-page .os-sheets-table td:nth-child(4) { min-width: 90px; overflow-wrap: break-word; }
+.os-page .os-sheets-table td:nth-child(5) { min-width: 120px; }
+.os-page .os-sheets-table td:nth-child(6) { min-width: 80px; overflow-wrap: break-word; }
+
+/* The notification someone opened, as one line at the top of the page it took them to. */
+.notification-context {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+  margin: 0 0 14px; padding: 9px 12px; border: 1px solid #ecd9a8; border-left: 4px solid #c9a24a;
+  border-radius: 8px; background: #fff9e8; color: #3d352c; font-size: 13px; font-weight: 600;
+}
+.notification-context svg { flex: none; color: #b08a2e; }
+.notification-context span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notification-context button {
+  flex: none; border: 0; background: transparent; color: #8a7a6a; font-size: 18px; line-height: 1;
+  cursor: pointer; padding: 2px 6px; border-radius: 6px;
+}
+.notification-context button:hover { background: #f3e6c4; color: #3d352c; }

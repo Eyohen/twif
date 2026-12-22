@@ -106,3 +106,22 @@ Feature: A manual discount waits for an Owner or Admin to approve it
     And I am signed in as the Accountant
     When the Accountant opens that invoice to review it
     Then the review page should say Discount Awaiting Approval and the approve buttons should be off
+
+  Scenario: The Owner's and Admin's phones are pushed when a discount needs approval
+    When the Store Manager raises an invoice with a discount
+    Then a push should go to a device of the Owner and of the Admin reading "Discount approval required on" the customer's invoice
+    And tapping it should open that notification on their own Notifications page
+
+  Scenario Outline: Once the <role> approves, the Store Manager can download and share the invoice
+    Given the Store Manager has raised an invoice with a discount
+    And the <role> has approved the discount
+    Then a document drawn from the invoice for the Store Manager should not carry the watermark
+    And the Store Manager should be able to email the invoice without it being held
+    And I am signed in as the Store Manager
+    When I open that invoice from the Invoices page
+    Then I should see the discount is approved by <name> with no approve or reject buttons
+
+    Examples:
+      | role  | name  |
+      | Owner         | Jenni |
+      | Administrator | Jim   |

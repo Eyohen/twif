@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle, Package, CreditCard, Ruler, Clock, User, Scisso
 import { money, formatMoment, amountReceived, invoicePayable, invoiceApprovalStatus, daysUntilDue, dueDateLabel, isFinishedStatus, toNumber, useDepartments, jobTailors, fabricEntryLabel, fabricRequirementOf, productionApprovalException } from '../../utils/oms';
 import { Status } from '../../components/oms/Common';
 import JobCommentThread from '../../components/oms/JobCommentThread';
+import CollectionActions from '../../components/oms/CollectionActions';
 import ImageLightbox from '../../components/oms/ImageLightbox';
 import { displayPictures, mergeStyleImages, useStyleImages } from '../../utils/styleImages';
 import { departmentConfig } from '../../config/departmentFields';
@@ -19,7 +20,7 @@ const outlineButton = {
 // what was actually written down for Production to cut and sew from — every
 // garment's own fabric, construction choices and style references, not just
 // its name and a price.
-export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive, onDelete, backLabel = 'Back to Order Sheets', currentRole, role = 'store_manager' }) {
+export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive, onDelete, onSheetChanged, backLabel = 'Back to Order Sheets', currentRole, role = 'store_manager' }) {
   const departmentDirectory = useDepartments();
   useEffect(() => { window.scrollTo(0, 0); }, []);
   const [viewingImage, setViewingImage] = useState(null);
@@ -124,6 +125,9 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
           ) : null}
         </div>
       </div>
+
+      {/* Reached from the Order Sheets list as often as from Orders, so the collection step is here too. */}
+      <CollectionActions invoiceNumber={order.invoiceNumber} sheet={sheet} canAct={role === 'store_manager' && Boolean(onSheetChanged)} onChanged={(next) => onSheetChanged?.(order.invoiceNumber, next)} />
 
       {/* Header card */}
       <div className="os-card">

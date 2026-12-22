@@ -32,7 +32,12 @@ export const displayPictures = (list) => (Array.isArray(list) ? list.map(display
 export const mergeStyleImages = (job, pictures) => {
   if (!job || !pictures) return job;
   const items = Array.isArray(job.items)
-    ? job.items.map((item, index) => (pictures.items?.[index]?.length ? { ...item, styleImages: pictures.items[index] } : item))
+    // A tailor is sent only their own garments, each marked with its place on the whole order
+    // (`orderPosition`); the pictures are listed by that place, not by position in what they see.
+    ? job.items.map((item, index) => {
+      const place = Number.isInteger(item?.orderPosition) ? item.orderPosition : index;
+      return pictures.items?.[place]?.length ? { ...item, styleImages: pictures.items[place] } : item;
+    })
     : job.items;
   return { ...job, items, styleImages: pictures.sheet?.length ? pictures.sheet : job.styleImages };
 };

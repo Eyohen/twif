@@ -73,6 +73,7 @@ self.addEventListener('push', (event) => {
     icon: '/icon-192.png',
     badge: '/favicon-32.png',
     data: { url: data.url || '/' },
+    requireInteraction: Boolean(data.requireInteraction),
   }));
 });
 

@@ -20,7 +20,7 @@ const createdOn = (order) => {
 
 // An order sheet only shows up here once it exists — an invoice still
 // waiting for one belongs on the Orders page, not this one.
-export default function StoreManagerOrderSheetsPage({ sentInvoices = [], onNavigate, currentRole, role = 'store_manager', onInvoiceChanged, onInvoiceDeleted, onOrderSheetRemoved }) {
+export default function StoreManagerOrderSheetsPage({ sentInvoices = [], onNavigate, currentRole, role = 'store_manager', onInvoiceChanged, onInvoiceDeleted, onOrderSheetRemoved, onOrderSheetUpdated }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All');
   const [selectedSheet, setSelectedSheet] = useState(null);
@@ -87,6 +87,7 @@ export default function StoreManagerOrderSheetsPage({ sentInvoices = [], onNavig
         onDelete={mayDelete ? () => deleteSheet(selectedSheet) : undefined}
         currentRole={currentRole}
         role={role}
+        onSheetChanged={(invoiceNumber, sheet) => { onOrderSheetUpdated?.(invoiceNumber, sheet); setSelectedSheet((current) => (current ? { ...current, orderSheet: sheet, job: sheet, sheet } : current)); }}
       />
     );
   }
@@ -202,8 +203,8 @@ export default function StoreManagerOrderSheetsPage({ sentInvoices = [], onNavig
       </div>
 
       {/* Desktop table */}
-      <div className="os-desktop-table" style={{ overflowX: 'auto', borderRadius: 12, border: '1px solid #eee5da', background: '#fff' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+      <div className="os-desktop-table os-sheets-wrap" style={{ overflowX: 'auto', borderRadius: 12, border: '1px solid #eee5da', background: '#fff' }}>
+        <table className="os-sheets-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ background: '#faf7f3' }}>
               {['Invoice No.', 'Customer', 'Item(s)', 'Store', 'Delivery Date', 'Tailor', 'Status', 'Created', 'Actions'].map((col) => (
