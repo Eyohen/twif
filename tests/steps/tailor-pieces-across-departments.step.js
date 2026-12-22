@@ -62,3 +62,26 @@ Then('their Your Pieces figure should read 6', async function () {
 Then('the job sheet should say 6 pieces are assigned to them', async function () {
   await expect(this.page.getByText(/6 pieces assigned/).first()).toBeVisible({ timeout: 20000 });
 });
+
+Then('an older garment naming one tailor in two departments should be counted at 6 pieces for a tailor in both', function () {
+  const item = { pieces: 3, tailors: ['Ayo'], departments: ['a', 'b'] };
+  expect(targets.piecesOfItem(item, 'Ayo', ['a', 'b'])).toBe(6);
+});
+Then('the same older garment should be counted at 3 pieces when only one department is theirs', function () {
+  const item = { pieces: 3, tailors: ['Ayo'], departments: ['a', 'b'] };
+  expect(targets.piecesOfItem(item, 'Ayo', ['a'])).toBe(3);
+  expect(targets.piecesOfItem(item, 'Ayo', [])).toBe(3);
+});
+
+When(/^the (.+) opens the (.+) page$/, async function (role, page) {
+  await this.signInAs(role);
+  await this.page.goto(this.rolePath(page));
+  await this.page.waitForLoadState('networkidle');
+});
+Then('the order should show 6 pieces', async function () {
+  const customer = `Kaftan ${this.tpInvoice.slice(5)}`;
+  // The newest order is at the top of both lists. Read the row by its own text.
+  const row = this.page.locator('tr', { hasText: customer }).first();
+  await expect(row).toBeVisible({ timeout: 30000 });
+  await expect(row).toContainText(/(?<!\d)6 (pcs|pieces)/);
+});

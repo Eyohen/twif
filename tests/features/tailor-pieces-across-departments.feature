@@ -12,3 +12,17 @@ Feature: A tailor given a garment in two departments is credited with the pieces
     When that tailor opens My Tasks
     Then their Your Pieces figure should read 6
     And the job sheet should say 6 pieces are assigned to them
+
+  Scenario: A garment that only names its tailor still counts the pieces of each department they work in
+    Then an older garment naming one tailor in two departments should be counted at 6 pieces for a tailor in both
+    And the same older garment should be counted at 3 pieces when only one department is theirs
+
+  Scenario Outline: Production and the Store Manager see 6 pieces, not 3, on an order split across two departments
+    Given an order of 3 pieces in two departments, all given to one tailor in both
+    When the <role> opens the <page> page
+    Then the order should show 6 pieces
+
+    Examples:
+      | role               | page          |
+      | Production Manager | Production    |
+      | Store Manager      | Order Sheets  |

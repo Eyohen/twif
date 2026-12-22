@@ -66,16 +66,17 @@ Feature: Store Manager lead time, On Time or Delayed
       | Accountant         |
       | Tailor             |
 
-  Scenario: A Store Manager can filter their lead-time performance by a custom date range
+  Scenario: The Store Manager's lead-time section follows the Overview's own period filter
     Given an order with a delivery date yesterday that Production has marked ready
     And I am signed in as the Store Manager
     Then the Overview should show the Lead-Time Performance for their own store
-    When I choose a custom lead-time range from today to today
-    Then the lead-time figures should match the server for that range and count at least one delayed order
-    When I choose a custom lead-time range in January 2020
-    Then the lead-time figures should show no orders and no percentages
-    When I choose all time for the lead-time figures
-    Then the lead-time figures should match the server for all time
+    And the lead-time section has no filter of its own on the Overview
+    When I choose the "Today" period on the Store Manager Overview
+    Then the lead-time figures should match the server for the page period "Today" and count at least one delayed order
+    When I choose the "Yesterday" period on the Store Manager Overview
+    Then the lead-time figures should match the server for the page period "Yesterday"
+    When I choose the "This Year" period on the Store Manager Overview
+    Then the lead-time figures should match the server for the page period "This Year"
 
   Scenario Outline: The <role>'s Reports show each store's lead time for the dates chosen on the page
     Given an order with a delivery date yesterday that Production has marked ready
@@ -100,6 +101,18 @@ Feature: Store Manager lead time, On Time or Delayed
     Then the lead-time figures should show no orders and no percentages
     When I choose all time for the lead-time figures
     Then the lead-time figures should match the server for all time
+
+  Scenario: The Production Manager's own filter offers the standard periods
+    Given an order with a delivery date yesterday that Production has marked ready
+    And I am signed in as the Production Manager
+    Then the Overview should show the Lead-Time Performance for all stores
+    And the lead-time filter should offer Last Month, Last Week, Yesterday, Today, This Week, This Month, This Year, All Time and Custom
+    When I pick the lead-time period "Today"
+    Then the lead-time figures should match the server for that range and count at least one delayed order
+    When I pick the lead-time period "Yesterday"
+    Then the lead-time figures should match the server for that range
+    When I pick the lead-time period "This Year"
+    Then the lead-time figures should match the server for that range
 
   Scenario: The Production Manager's lead-time statistics are the same as the Owner's
     Given an order with a delivery date yesterday that Production has marked ready

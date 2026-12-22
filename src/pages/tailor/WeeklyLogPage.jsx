@@ -83,7 +83,7 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
   const activeJobs = assignedJobs.filter((order) => !['Ready', 'Ready for Collection', 'Completed'].includes(order.status));
   // Counted in garment pieces, the same as the weekly target.
   const completedPieces = completedJobs.reduce((sum, job) => sum + (job.pieces || 1), 0);
-  const activePieces = activeJobs.reduce((sum, job) => sum + tailorPiecesOnJob(job, tailorName), 0);
+  const activePieces = activeJobs.reduce((sum, job) => sum + tailorPiecesOnJob(job, tailorName, [...(Array.isArray(currentRole?.tailorDepartments) ? currentRole.tailorDepartments : []), currentRole?.tailorDepartment].filter(Boolean)), 0);
 
   // When each job was finished and how long it took: from the day the work was given
   // to the tailor to the day it was finished.

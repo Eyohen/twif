@@ -40,7 +40,7 @@ import {
   dateInputValue, customerStatus, paymentStatusLabels, invoiceApprovalStatus, invoiceDisplayApproval, invoiceReviewLabel,
   isInvoiceApproved, canShowJobInProduction, productionBlockReason, productionJobFromInvoice,
   mergeJobsByInvoice, classNames, isAwaitingPayment, isFullyPaid, paidPercent, DEFAULT_RELEASE_PERCENT,
-  worksOnJob, jobTailors, averageScore, byRecentUpdate, wasStopped,
+  worksOnJob, jobTailors, jobPieceTotal, tailorPiecesOnJob, averageScore, byRecentUpdate, wasStopped,
   invoiceDocumentPayload, PERIOD_OPTIONS, filterByPeriod, periodTrend, isEliteCustomer,
   periodWindow, previousWindow, withinWindow, changeAgainst, changeLabel, LOG_PERIODS, paymentsRecordedIn, lineDiscountAmount, fabricEntryLabel, fabricRequirementOf,
   amountReceived, invoicePayable, formatMoment, CUSTOMER_TRACKING_STEPS,
@@ -1348,7 +1348,7 @@ function TailorOverview({ currentRole, productionJobs = [], onUpdateJob }) {
                 </div>
                 <div className="job-detail">
                   <dl>
-                    <div><dt>Pieces</dt><dd>{job.pieces || 1}</dd></div>
+                    <div><dt>Pieces</dt><dd>{jobPieceTotal(job)}</dd></div>
                     <div><dt>Fabric</dt><dd>{job.fabric || 'Not selected'}</dd></div>
                     <div><dt>Fabric status</dt><dd>{job.fabricConfirmed ? 'Confirmed' : 'Pending'}</dd></div>
                     <div><dt>Measurements</dt><dd>{job.measurements ? 'Included' : 'Missing'}</dd></div>
@@ -6518,7 +6518,7 @@ function InventoryProductionView({ productionJobs = [], onNavigate }) {
                   </td>
                   <td style={{ padding: '12px 14px', fontSize: 13, color: '#1a1611' }}>
                     <div style={{ fontWeight: 600 }}>{job.item}</div>
-                    <div style={{ fontSize: 11, color: '#8a7a6a' }}>{job.pieces} {job.pieces === 1 ? 'piece' : 'pieces'}</div>
+                    <div style={{ fontSize: 11, color: '#8a7a6a' }}>{jobPieceTotal(job)} {jobPieceTotal(job) === 1 ? 'piece' : 'pieces'}</div>
                   </td>
                   <td style={{ padding: '12px 14px', fontSize: 13, color: '#5a4e42', whiteSpace: 'nowrap' }}>
                     <div>{job.delivery ? new Date(`${job.delivery}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'No date'}</div>
@@ -6559,13 +6559,13 @@ function InventoryProductionView({ productionJobs = [], onNavigate }) {
               <div style={{ background: '#1a1611', color: '#fff', padding: '16px 20px', borderRadius: '14px 14px 0 0' }}>
                 <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{openJob.invoiceNumber}</div>
                 <div style={{ fontSize: 17, fontWeight: 800 }}>{openJob.customer}</div>
-                <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)' }}>{openJob.store ? `${openJob.store} · ` : ''}{openJob.pieces} {openJob.pieces === 1 ? 'piece' : 'pieces'}</div>
+                <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)' }}>{openJob.store ? `${openJob.store} · ` : ''}{jobPieceTotal(openJob)} {jobPieceTotal(openJob) === 1 ? 'piece' : 'pieces'}</div>
               </div>
               <div style={{ padding: 20, display: 'grid', gap: 14 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, fontSize: 13 }}>
                   <div><small style={{ display: 'block', color: '#8a7a6a', textTransform: 'uppercase', fontSize: 10, letterSpacing: '0.08em' }}>Status</small><Status>{openJob.status === 'Order Sheet Confirmed' ? 'Ready to Assign' : openJob.status}</Status></div>
                   <div><small style={{ display: 'block', color: '#8a7a6a', textTransform: 'uppercase', fontSize: 10, letterSpacing: '0.08em' }}>Delivery</small>{openJob.delivery ? new Date(`${openJob.delivery}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'No date'}</div>
-                  <div style={{ gridColumn: '1 / -1' }}><small style={{ display: 'block', color: '#8a7a6a', textTransform: 'uppercase', fontSize: 10, letterSpacing: '0.08em', marginBottom: 3 }}>{jobTailors(openJob).length > 1 ? 'Tailors' : 'Tailor'}</small><JobTailorNames job={openJob} /></div>
+                  <div style={{ gridColumn: '1 / -1' }}><small style={{ display: 'block', color: '#8a7a6a', textTransform: 'uppercase', fontSize: 10, letterSpacing: '0.08em', marginBottom: 3 }}>{jobTailors(openJob).length > 1 ? 'Tailors' : 'Tailor'}</small><JobTailorNames job={openJob} />{jobTailors(openJob).map((name) => <div key={name} style={{ marginTop: 4, fontSize: 12, color: '#5a4e42' }}>{name}: {tailorPiecesOnJob(openJob, name)} {tailorPiecesOnJob(openJob, name) === 1 ? 'piece' : 'pieces'}</div>)}</div>
                 </div>
                 {(garments.length ? garments : [{ item: openJob.item }]).map((garment, index) => {
                   const lines = Array.isArray(garment.fabrics) ? garment.fabrics.filter((line) => line.fabricId || line.clientSupplied || line.name) : [];
@@ -7492,7 +7492,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
                       </td>
                       <td data-label="Item" style={{ padding: '12px 14px', fontSize: 13, color: '#1a1611' }}>
                         <div style={{ fontWeight: 600 }}>{order.item}</div>
-                        <div style={{ fontSize: 11, color: '#8a7a6a' }}>{order.pieces} {order.pieces === 1 ? 'piece' : 'pieces'}</div>
+                        <div style={{ fontSize: 11, color: '#8a7a6a' }}>{jobPieceTotal(order)} {jobPieceTotal(order) === 1 ? 'piece' : 'pieces'}</div>
                       </td>
                       <td data-label="Delivery" style={{ padding: '12px 14px', fontSize: 13, color: '#5a4e42', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -7657,7 +7657,7 @@ function ProductionView({ productionJobs, blockedJobs = [], onUpdateJob, current
               <div className="job-modal-header-main" style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{jobModal.invoiceNumber}</div>
                 <div style={{ fontSize: 16, fontWeight: 800, color: '#fff' }}>{jobModal.customer}</div>
-                <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)' }}>{jobModal.item} · {jobModal.pieces} {jobModal.pieces === 1 ? 'piece' : 'pieces'}</div>
+                <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)' }}>{jobModal.item} · {jobPieceTotal(jobModal)} {jobPieceTotal(jobModal) === 1 ? 'piece' : 'pieces'}</div>
               </div>
               <div className="job-modal-header-actions" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <Status>{jobModal.status === 'Order Sheet Confirmed' ? 'Ready to Assign' : jobModal.status === 'Ready' ? 'Ready for Collection' : jobModal.status}</Status>

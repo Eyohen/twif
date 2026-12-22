@@ -521,17 +521,35 @@ const asPieces = (value) => Math.max(1, Math.floor(Number(value) || 1));
 
 // A tailor's own share of one garment: every piece given to them, added up across
 // all the departments they hold it in (3 pieces in each of two departments is 6).
-export const tailorPiecesOnItem = (item, tailorName) => {
+// An older garment that only names its tailor (no shares) gives them all its pieces in
+// each department of the garment they work in, where their departments are known.
+export const tailorPiecesOnItem = (item, tailorName, tailorDepartments = []) => {
   const shares = Array.isArray(item?.tailorAssignments) ? item.tailorAssignments : [];
   if (shares.length) {
     return shares.filter((line) => line.tailor === tailorName).reduce((sum, line) => sum + asPieces(line.pieces), 0);
   }
-  return Array.isArray(item?.tailors) && item.tailors.includes(tailorName) ? asPieces(item.pieces) : 0;
+  if (!(Array.isArray(item?.tailors) && item.tailors.includes(tailorName))) return 0;
+  const held = (Array.isArray(item?.departments) ? item.departments : []).filter((department) => tailorDepartments.includes(department)).length;
+  return asPieces(item.pieces) * Math.max(1, held);
 };
 
-export const tailorPiecesOnJob = (job, tailorName) => {
+// Everything made on one garment, added up across its departments: 3 pieces in each of
+// two departments is 6. Never less than the garment's own count.
+export const itemPieceTotal = (item) => {
+  const shares = Array.isArray(item?.tailorAssignments) ? item.tailorAssignments : [];
+  const given = shares.reduce((sum, line) => sum + asPieces(line.pieces), 0);
+  return Math.max(asPieces(item?.pieces), given);
+};
+
+// The same for a whole order.
+export const jobPieceTotal = (job) => {
   const items = Array.isArray(job?.items) ? job.items : [];
-  const named = items.reduce((sum, item) => sum + tailorPiecesOnItem(item, tailorName), 0);
+  return items.length ? items.reduce((sum, item) => sum + itemPieceTotal(item), 0) : asPieces(job?.pieces);
+};
+
+export const tailorPiecesOnJob = (job, tailorName, tailorDepartments = []) => {
+  const items = Array.isArray(job?.items) ? job.items : [];
+  const named = items.reduce((sum, item) => sum + tailorPiecesOnItem(item, tailorName, tailorDepartments), 0);
   if (named) return named;
   if (!worksOnJob(job, tailorName)) return 0;
   if (!items.length) return asPieces(job.pieces);

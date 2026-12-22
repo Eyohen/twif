@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Timer } from 'lucide-react';
 import { api } from '../../lib/api';
+import { reportRange } from './ReportPeriodFilter';
+
+// The choices of the Production Manager's own filter: the standard ones, with All Time before Custom.
+const OWN_PERIODS = [['lastMonth', 'Last Month'], ['lastWeek', 'Last Week'], ['yesterday', 'Yesterday'], ['today', 'Today'], ['week', 'This Week'], ['month', 'This Month'], ['year', 'This Year'], ['all', 'All Time'], ['custom', 'Custom']];
 
 // How well stores keep the delivery date their Store Manager chose: an order
 // marked ready on or before it is On Time, after it is Delayed. The server works
@@ -20,7 +24,7 @@ const periodWords = (from, to) => {
 };
 const percent = (value) => (value === null || value === undefined ? '—' : `${value}%`);
 
-export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '', to: reportTo = '', audience = 'store' }) {
+export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '', to: reportTo = '', audience = 'store', followPage = false }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   // On a Store Manager's own Overview the section has a range of its own: all
@@ -30,8 +34,11 @@ export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const own = mode === 'own';
-  const from = own ? (scope === 'custom' ? customFrom : '') : reportFrom;
-  const to = own ? (scope === 'custom' ? customTo : '') : reportTo;
+  // A Store Manager's section follows the Overview's own period filter, so it has none of its own.
+  const ownFilter = own && !followPage;
+  const picked = scope === 'all' ? { from: '', to: '' } : reportRange(scope, customFrom, customTo);
+  const from = followPage || !own ? reportFrom : (scope === 'custom' ? customFrom : picked.from);
+  const to = followPage || !own ? reportTo : (scope === 'custom' ? customTo : picked.to);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,7 +55,7 @@ export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '
       <Timer size={16} strokeWidth={1.5} style={{ color: '#c97b08' }} />
       <div>
         <strong>{own ? 'Lead-Time Performance' : 'Store Manager Lead-Time Performance'}</strong>
-        <p data-testid="lead-time-period">{!own
+        <p data-testid="lead-time-period">{!own || followPage
           ? `Orders marked Ready ${periodWords(from, to)}, against the delivery date the Store Manager chose.`.replace('Ready ,', 'Ready,')
           : audience === 'production'
           ? `Orders Production marked Ready${scope === 'custom' && (customFrom || customTo) ? ` ${customFrom ? `from ${customFrom} ` : ''}${customTo ? `to ${customTo}` : ''}` : ''}, against the delivery date the Store Manager chose. All stores.`
@@ -56,11 +63,10 @@ export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '
             ? `Orders marked Ready ${customFrom ? `from ${customFrom} ` : ''}${customTo ? `to ${customTo} ` : ''}against the delivery date you chose.`
             : 'Orders marked Ready, against the delivery date the Store Manager chose.'}</p>
       </div>
-      {own ? (
+      {ownFilter ? (
         <div className="lead-time-range" style={{ marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <select value={scope} onChange={(event) => setScope(event.target.value)} aria-label="Lead-time period">
-            <option value="all">All time</option>
-            <option value="custom">Custom date range</option>
+            {OWN_PERIODS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
           {scope === 'custom' ? (
             <>

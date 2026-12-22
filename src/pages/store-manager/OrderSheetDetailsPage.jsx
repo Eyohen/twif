@@ -1,7 +1,7 @@
 import { orderedMeasurementEntries } from '../../utils/measurements';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle, Package, CreditCard, Ruler, Clock, User, Scissors, Layers, Image as ImageIcon, ClipboardList } from 'lucide-react';
-import { money, formatMoment, amountReceived, invoicePayable, invoiceApprovalStatus, daysUntilDue, dueDateLabel, isFinishedStatus, toNumber, useDepartments, jobTailors, fabricEntryLabel, fabricRequirementOf, productionApprovalException } from '../../utils/oms';
+import { money, formatMoment, amountReceived, invoicePayable, invoiceApprovalStatus, daysUntilDue, dueDateLabel, isFinishedStatus, itemPieceTotal, toNumber, useDepartments, jobTailors, fabricEntryLabel, fabricRequirementOf, productionApprovalException } from '../../utils/oms';
 import { Status } from '../../components/oms/Common';
 import JobCommentThread from '../../components/oms/JobCommentThread';
 import CollectionActions from '../../components/oms/CollectionActions';
@@ -84,7 +84,7 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
     { key: 'Production', status },
     { key: assignedTailors.length > 1 ? 'Tailors' : 'Tailor', value: assignedTailors.length ? assignedTailors.join(', ') : 'Unassigned' },
     { key: 'Garments', value: garments.length },
-    { key: 'Total Pieces', value: garments.reduce((sum, item) => sum + (toNumber(item.pieces) || 1), 0) },
+    { key: 'Total Pieces', value: garments.reduce((sum, item) => sum + itemPieceTotal(item), 0) },
   ];
 
   const fabricLine = (fabric) => (fabric.clientSupplied

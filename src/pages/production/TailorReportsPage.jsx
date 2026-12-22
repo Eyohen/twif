@@ -35,7 +35,7 @@ const measure = (jobs, tailorName, tailorDepartments = []) => {
   const finished = mine.filter((job) => READY.includes(job.status));
   const scores = finished.flatMap((job) => scoresForTailor(job, tailorName));
   // Finished and in hand are counted in garment pieces, like the weekly target.
-  const pieces = (list) => list.reduce((sum, job) => sum + tailorPiecesOnJob(job, tailorName), 0);
+  const pieces = (list) => list.reduce((sum, job) => sum + tailorPiecesOnJob(job, tailorName, tailorDepartments), 0);
   // Against the date Production gave this tailor for their own department.
   const dueFor = (job) => tailorDueDateOf(job, tailorName, tailorDepartments);
   const dated = finished.filter((job) => dueFor(job));
@@ -211,7 +211,7 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
                       <td>{(job.items?.length ? job.items : [job])
                         .filter((item) => !item.tailors?.length || item.tailors.includes(openTailor.displayName))
                         .map((item) => {
-                          const share = pieceShareLabel(tailorPiecesOnItem(item, openTailor.displayName) || Number(item.pieces) || 1, item.pieces);
+                          const share = pieceShareLabel(tailorPiecesOnItem(item, openTailor.displayName, departmentsOf(openTailor)) || Number(item.pieces) || 1, item.pieces);
                           return share ? `${item.item || 'Item'} (${share})` : item.item;
                         }).filter(Boolean).join(', ') || job.item || '—'}</td>
                       <td>{job.status}</td>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ClipboardList, Clock, Package, CheckCircle, Search, ChevronRight, Eye, Edit2, Plus, Trash2 } from 'lucide-react';
-import { formatMoment, dueDateLabel, daysUntilDue, isFinishedStatus, jobTailors } from '../../utils/oms';
+import { formatMoment, dueDateLabel, daysUntilDue, isFinishedStatus, jobTailors, itemPieceTotal } from '../../utils/oms';
 import { api } from '../../lib/api';
 import { Status } from '../../components/oms/Common';
 import OrderSheetDetailsPage from './OrderSheetDetailsPage';
@@ -103,7 +103,7 @@ export default function StoreManagerOrderSheetsPage({ sentInvoices = [], onNavig
 
   const itemsSummary = (sheet) => {
     const items = Array.isArray(sheet.items) && sheet.items.length ? sheet.items : [{ item: sheet.item }];
-    const pieces = items.reduce((sum, item) => sum + (Number(item.pieces) || 1), 0);
+    const pieces = items.reduce((sum, item) => sum + itemPieceTotal(item), 0);
     return { label: items[0]?.item || 'Item not named', count: items.length, pieces };
   };
 

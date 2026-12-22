@@ -210,11 +210,11 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
 
   // The figures count garment pieces, the same as the weekly target.
   const piecesIn = (status) => inPeriod.filter((order) => getStatus(order) === status)
-    .reduce((sum, order) => sum + tailorPiecesOnJob(order, tailorName), 0);
+    .reduce((sum, order) => sum + tailorPiecesOnJob(order, tailorName, tailorDepartments), 0);
   const inQueue = piecesIn('in_queue');
   const inProgress = piecesIn('in_progress');
   const ready = piecesIn('ready');
-  const shareOf = (item) => pieceShareLabel(tailorPiecesOnItem(item, tailorName) || Number(item.pieces) || 1, item.pieces);
+  const shareOf = (item) => pieceShareLabel(tailorPiecesOnItem(item, tailorName, tailorDepartments) || Number(item.pieces) || 1, item.pieces);
 
   const FILTER_STATUS = { 'In Queue': 'in_queue', 'In Progress': 'in_progress', Ready: 'ready' };
   const assignedJobs = filter === 'All tasks'
@@ -427,7 +427,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
                   { icon: Scissors, label: 'Fabric', value: orderFabricLabel || 'Not specified' },
                   { icon: Ruler, label: 'Measurements', value: order.measurements ? 'Included' : 'Not taken' },
                   { icon: Image, label: 'Ref Images', value: `${styleImages.length} ${styleImages.length === 1 ? 'Photo' : 'Photos'}` },
-                  { icon: User, label: 'Your Pieces', value: tailorPiecesOnJob(order, tailorName) },
+                  { icon: User, label: 'Your Pieces', value: tailorPiecesOnJob(order, tailorName, tailorDepartments) },
                 ].map(({ icon: Icon, label, value }, i) => (
                   <div key={label} style={{
                     padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 8,

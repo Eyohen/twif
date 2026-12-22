@@ -127,7 +127,9 @@ Then('the on-time and delayed percentages should add up to 100 for stores with o
 Then("the Overview should show the Lead-Time Performance for their own store", async function () {
   const panel = this.page.locator('.lead-time-panel[aria-label="Lead-Time Performance"]');
   await expect(panel).toBeVisible({ timeout: 20000 });
-  const { data } = await stats(this, 'Store Manager');
+  // The Store Manager's Overview opens on Today, and the section follows that.
+  const today = dayFromNow(0);
+  const { data } = await stats(this, 'Store Manager', { from: today, to: today });
   await expect(panel.locator('.lead-time-card').nth(0).locator('strong')).toHaveText(String(data.total.ready), { timeout: 15000 });
   await expect(panel.locator('.lead-time-card').nth(2).locator('strong')).toHaveText(String(data.total.delayed));
   await expect(this.page.locator('.lead-time-table')).toHaveCount(0);
@@ -245,4 +247,41 @@ Then("the Production Manager's lead-time figures should equal the Owner's", asyn
   expect(mine.status).toBe(200);
   expect(mine.data.total).toEqual(owners.data.total);
   expect(mine.data.stores.map((entry) => entry.store)).toEqual(owners.data.stores.map((entry) => entry.store));
+});
+
+// The date pair each standard period stands for, worked out here on its own.
+const periodDays = (label) => {
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const now = new Date(Date.now() + 3600000);
+  const y = now.getUTCFullYear();
+  if (label === 'Today') return { from: iso(now), to: iso(now) };
+  if (label === 'Yesterday') { const d = new Date(now.getTime() - 86400000); return { from: iso(d), to: iso(d) }; }
+  if (label === 'This Year') return { from: `${y}-01-01`, to: `${y}-12-31` };
+  throw new Error(`no range for ${label}`);
+};
+const PERIOD_VALUES = { Today: 'today', Yesterday: 'yesterday', 'This Year': 'year' };
+Then('the lead-time section has no filter of its own on the Overview', async function () {
+  await expect(ownPanel(this).locator('.lead-time-card').first()).toBeVisible({ timeout: 15000 });
+  await expect(ownPanel(this).getByLabel('Lead-time period')).toHaveCount(0);
+  await expect(ownPanel(this).locator('select, input')).toHaveCount(0);
+});
+Then(/^the lead-time figures should match the server for the page period "(.+)" and count at least one delayed order$/, async function (label) {
+  this.ltRange = periodDays(label);
+  const data = await matchServer(this);
+  expect(data.total.delayed).toBeGreaterThan(0);
+});
+Then(/^the lead-time figures should match the server for the page period "(.+)"$/, async function (label) {
+  this.ltRange = periodDays(label);
+  await matchServer(this);
+});
+Then('the lead-time filter should offer Last Month, Last Week, Yesterday, Today, This Week, This Month, This Year, All Time and Custom', async function () {
+  const options = await ownPanel(this).getByLabel('Lead-time period').locator('option').allInnerTexts();
+  expect(options).toEqual(['Last Month', 'Last Week', 'Yesterday', 'Today', 'This Week', 'This Month', 'This Year', 'All Time', 'Custom']);
+});
+When('I pick the lead-time period {string}', async function (label) {
+  await ownPanel(this).getByLabel('Lead-time period').selectOption(PERIOD_VALUES[label]);
+  this.ltRange = periodDays(label);
+});
+Then('the lead-time figures should match the server for that range', async function () {
+  await matchServer(this);
 });

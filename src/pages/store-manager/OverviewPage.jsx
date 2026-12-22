@@ -3,6 +3,7 @@ import LeadTimePerformance from '../../components/oms/LeadTimePerformance';
 import { FileText, Package, Bell, TrendingUp, Clock, CheckCircle, AlertCircle } from 'lucide-react';
 import { isOrder, invoiceApprovalStatus, invoiceDisplayApproval, isFullyPaid, filterByPeriod, addDaysIso, todayIso, money, toNumber } from '../../utils/oms';
 import { api } from '../../lib/api';
+import { reportRange } from '../../components/oms/ReportPeriodFilter';
 import { periodParams } from '../../utils/periodNav';
 import PeriodFilter, { initialCustomRange } from '../../components/oms/PeriodFilter';
 
@@ -27,6 +28,7 @@ export default function StoreManagerOverviewPage({ sentInvoices = [], production
 
   const periodInvoices = filterByPeriod(sentInvoices, (invoice) => invoice.createdAt, period, range.from, range.to);
   const periodName = PERIOD_NAMES[period] || 'Today';
+  const pageRange = period === 'all' ? { from: '', to: '' } : reportRange(period, range.from, range.to);
   // Only paid or part-paid invoices are orders.
   const periodOrders = periodInvoices.filter(isOrder);
   const periodInvoiced = periodInvoices.reduce((sum, invoice) => sum + toNumber(invoice.total), 0);
@@ -152,7 +154,7 @@ export default function StoreManagerOverviewPage({ sentInvoices = [], production
       </section>
 
       {/* This store's own figures only: the server answers for the signed-in Store Manager's store. */}
-      <LeadTimePerformance mode="own" />
+      <LeadTimePerformance mode="own" followPage from={pageRange.from} to={pageRange.to} />
 
       <section className="store-overview-bottom-grid">
         <article className="store-overview-panel upcoming-deliveries">
