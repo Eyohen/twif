@@ -1,5 +1,5 @@
 import { Given, When, Then } from '@cucumber/cucumber';
-import { expect } from '@playwright/test';
+import { expect, request } from '@playwright/test';
 import { API_URL } from '../support/world.js';
 
 const stockOf = async (world, id) => {
@@ -168,4 +168,75 @@ Then(/^the (Owner|Administrator|Store Manager) changing or recalling it should b
   expect(recall.status()).toBe(403);
   await client.dispose();
   expect((await requestsOf(this)).find((request) => request.id === this.addId).status).toBe('Pending Owner Approval');
+});
+
+Given('the Inventory Manager sends an addition of 10 yards claiming the stock would become 9999', async function () {
+  const stamp = Date.now().toString().slice(-6);
+  this.addItem = await makeItem(this, 'Adjust Forged', stamp);
+  const inventory = await this.api('Inventory Manager');
+  const response = await inventory.post(`${API_URL}/oms/fabrics/${this.addItem.id}/edit-requests`, {
+    data: { proposedChanges: { stockByStore: { lekki: 9999 }, quantity: 9999 }, adjustment: { action: 'add', amount: 10, store: 'lekki', note: 'Delivery' }, reason: 'Add 9999 yards at Lekki: Delivery' },
+  });
+  const body = await response.json();
+  expect(response.status(), JSON.stringify(body)).toBe(201);
+  this.addId = body.data.request.id;
+  await inventory.dispose();
+});
+Then('the request should hold the stock worked out by the server', async function () {
+  const mine = (await requestsOf(this)).find((request) => request.id === this.addId);
+  expect(mine.proposedChanges.stockByStore.lekki).toBe(30);
+  expect(mine.proposedChanges.quantity).toBe(30);
+  expect(mine.reason).toBe('Add 10 yards at Lekki Store: Delivery');
+});
+
+const secondManager = async (world) => {
+  if (world.secondIm) return world.secondIm;
+  const tag = Date.now().toString().slice(-7);
+  const owner = await world.api('Owner');
+  const created = await owner.post(`${API_URL}/oms/staff`, { data: { displayName: `Second Stock ${tag}`, fullName: `Second Stock ${tag}`, phone: `0893${tag}`, pin: 'probe26', role: 'inventory_manager', store: 'all' } });
+  expect(created.status(), JSON.stringify(await created.json().catch(() => ({})))).toBe(201);
+  await owner.dispose();
+  const anon = await request.newContext();
+  const login = await (await anon.post(`${API_URL}/oms/auth/login`, { data: { phone: `0893${tag}`, pin: 'probe26' } })).json();
+  await anon.dispose();
+  world.secondIm = await request.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${login.data.token}` } });
+  return world.secondIm;
+};
+Then('a second Inventory Manager changing or recalling it should be refused as not allowed', async function () {
+  const client = await secondManager(this);
+  const edit = await client.patch(`${API_URL}/oms/inventory-edit-requests/${this.addId}`, { data: { action: 'add', amount: 1, store: 'lekki' } });
+  const recall = await client.post(`${API_URL}/oms/inventory-edit-requests/${this.addId}/recall`);
+  expect(edit.status()).toBe(403);
+  expect(recall.status()).toBe(403);
+  expect((await requestsOf(this)).find((entry) => entry.id === this.addId).status).toBe('Pending Owner Approval');
+});
+Then("the second Inventory Manager's list should not include it", async function () {
+  const client = await secondManager(this);
+  const list = (await (await client.get(`${API_URL}/oms/inventory-edit-requests`)).json())?.data?.requests || [];
+  expect(list.map((entry) => entry.id)).not.toContain(this.addId);
+  await client.dispose();
+});
+
+When('the Owner opens the approval queue and then the Inventory Manager edits the addition', async function () {
+  this.seen = (await requestsOf(this)).find((entry) => entry.id === this.addId);
+  const inventory = await this.api('Inventory Manager');
+  const edit = await inventory.patch(`${API_URL}/oms/inventory-edit-requests/${this.addId}`, { data: { action: 'add', amount: 500, store: 'lekki', note: 'Changed after viewing' } });
+  expect(edit.ok(), JSON.stringify(await edit.json().catch(() => ({})))).toBe(true);
+  await inventory.dispose();
+});
+Then('the Owner approving the version they saw should be refused as changed', async function () {
+  const owner = await this.api('Owner');
+  const response = await owner.patch(`${API_URL}/oms/inventory-edit-requests/${this.addId}/review`, { data: { decision: 'Approved', updatedAt: this.seen.updatedAt } });
+  expect(response.status()).toBe(409);
+  expect((await response.json()).message).toContain('changed');
+  await owner.dispose();
+  expect(await stockOf(this, this.addItem.id)).toBe(20);
+});
+Then('approving it again after reloading should succeed', async function () {
+  const fresh = (await requestsOf(this)).find((entry) => entry.id === this.addId);
+  const owner = await this.api('Owner');
+  const response = await owner.patch(`${API_URL}/oms/inventory-edit-requests/${this.addId}/review`, { data: { decision: 'Approved', updatedAt: fresh.updatedAt } });
+  expect(response.ok(), JSON.stringify(await response.json().catch(() => ({})))).toBe(true);
+  await owner.dispose();
+  expect(await stockOf(this, this.addItem.id)).toBe(520);
 });

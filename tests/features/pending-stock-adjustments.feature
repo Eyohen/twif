@@ -47,3 +47,18 @@ Feature: The Inventory Manager can see, change and recall their pending stock ad
       | Owner          |
       | Administrator  |
       | Store Manager  |
+
+  Scenario: The figures come from the server, not from what the client sends
+    Given the Inventory Manager sends an addition of 10 yards claiming the stock would become 9999
+    Then the request should hold the stock worked out by the server
+
+  Scenario: Another Inventory Manager cannot change or recall someone else's adjustment
+    Given the Inventory Manager has sent an addition of 10 yards and a deduction of 2 yards for different items
+    Then a second Inventory Manager changing or recalling it should be refused as not allowed
+    And the second Inventory Manager's list should not include it
+
+  Scenario: A request changed after the Owner opened it cannot be approved on the old view
+    Given the Inventory Manager has sent an addition of 10 yards and a deduction of 2 yards for different items
+    When the Owner opens the approval queue and then the Inventory Manager edits the addition
+    Then the Owner approving the version they saw should be refused as changed
+    And approving it again after reloading should succeed

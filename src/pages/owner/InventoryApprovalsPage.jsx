@@ -83,7 +83,7 @@ export default function OwnerInventoryApprovalsPage({ onBack }) {
     const failures = [];
     for (const request of list) {
       try {
-        await api.patch(`/oms/inventory-edit-requests/${request.id}/review`, { decision });
+        await api.patch(`/oms/inventory-edit-requests/${request.id}/review`, { decision, updatedAt: request.updatedAt });
         done += 1;
       } catch (error) {
         failures.push(`${request.fabric?.name || 'Inventory item'}: ${error.response?.data?.message || 'could not be processed'}`);
