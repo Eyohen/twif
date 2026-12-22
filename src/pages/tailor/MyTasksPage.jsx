@@ -301,8 +301,9 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
           const canReady = TAILOR_MAY_MARK_READY && status === 'in_progress';
           const { label, bg, color, border } = statusConfig[status];
           const initials = order.customer.split(' ').map(p => p[0]).join('').slice(0, 2);
-          const styleImages = Array.isArray(order.styleImages) ? order.styleImages : [];
           const scopedItems = order.items?.length ? order.items.filter(itemBelongsToTailor) : [];
+          // Only the pictures of the garments this tailor holds; the order-level list is the first garment's.
+          const styleImages = scopedItems.length ? scopedItems.flatMap((item) => (Array.isArray(item.styleImages) ? item.styleImages : [])) : (Array.isArray(order.styleImages) ? order.styleImages : []);
           const itemsLabel = scopedItems.length ? itemsLabelFor({ ...order, items: scopedItems }) : itemsLabelFor(order);
           const scopedDueDate = dueDateOf(order);
           // On time or late: when this tailor marked their own department ready,
