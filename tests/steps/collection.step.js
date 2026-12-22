@@ -151,3 +151,10 @@ Then('the activity log should show Ready for Collection by Bola with a time', as
   await expect(entry).toContainText('Bola');
   await expect(entry).toContainText(/\d{4}|\d{1,2}:\d{2}/);
 });
+
+Then('the order should be recorded as collected by {word}', async function (name) {
+  const sheet = (await readOrder(this)).orderSheet;
+  expect(sheet.status).toBe('Completed');
+  expect(sheet.collectedBy).toBe(name);
+  expect(sheet.collectionLog.map((entry) => `${entry.action} ${entry.by}`)).toEqual([`Ready for Collection ${name}`, `Collected ${name}`]);
+});

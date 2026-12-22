@@ -128,7 +128,7 @@ export default function OrderDetailsPage({ order, onBack, currentRole, role = 's
 
       <DiscountApprovalPanel invoice={order} canDecide={false} />
 
-      <CollectionActions invoiceNumber={order.invoiceNumber} sheet={job} canAct={role === 'store_manager'} onChanged={(next) => onSheetChanged?.(order.invoiceNumber, next)} />
+      <CollectionActions invoiceNumber={order.invoiceNumber} sheet={job} canAct={['store_manager', 'owner', 'admin'].includes(role)} onChanged={(next) => onSheetChanged?.(order.invoiceNumber, next)} />
 
       {/* Order header card */}
       <div className="os-card">

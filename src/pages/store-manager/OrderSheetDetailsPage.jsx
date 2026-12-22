@@ -127,7 +127,7 @@ export default function OrderSheetDetailsPage({ order, onBack, onEdit, onArchive
       </div>
 
       {/* Reached from the Order Sheets list as often as from Orders, so the collection step is here too. */}
-      <CollectionActions invoiceNumber={order.invoiceNumber} sheet={sheet} canAct={role === 'store_manager' && Boolean(onSheetChanged)} onChanged={(next) => onSheetChanged?.(order.invoiceNumber, next)} />
+      <CollectionActions invoiceNumber={order.invoiceNumber} sheet={sheet} canAct={['store_manager', 'owner', 'admin'].includes(role) && Boolean(onSheetChanged)} onChanged={(next) => onSheetChanged?.(order.invoiceNumber, next)} />
 
       {/* Header card */}
       <div className="os-card">

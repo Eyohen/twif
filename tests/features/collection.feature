@@ -46,11 +46,30 @@ Feature: Collection — the Store Manager tells the customer, then marks the ord
     Then telling them again should be refused as already done
     And resending should be allowed and logged
 
-  Scenario: Only the Store Manager sees the collection buttons
+  Scenario Outline: The <role> can also tell the customer and mark the order collected
     Given a Ready order whose customer has no email address
-    And I am signed in as the Owner
+    And I am signed in as the <role>
     When I open that order from the Orders page
-    Then I should see the Collection panel but no collection buttons
+    Then I should see the Ready for Collection and Mark Collected buttons
+    When I click Ready for Collection
+    And I click Mark Collected
+    Then the order should be recorded as collected by <name>
+
+    Examples:
+      | role          | name  |
+      | Owner         | Jenni |
+      | Administrator | Jim   |
+
+  Scenario Outline: The <role> can do it from the Order Sheets page too
+    Given a Ready order whose customer has no email address
+    And I am signed in as the <role>
+    When I open that order from the Order Sheets page
+    Then I should see the Ready for Collection and Mark Collected buttons
+
+    Examples:
+      | role          |
+      | Owner         |
+      | Administrator |
 
   Scenario Outline: The <role> cannot tell the customer or mark an order collected
     Given a Ready order whose customer has no email address

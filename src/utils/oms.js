@@ -519,16 +519,12 @@ export const worksOnJob = (job, tailorName) => (
 // server does (utils/tailorTargets.js there), so the figures agree with it.
 const asPieces = (value) => Math.max(1, Math.floor(Number(value) || 1));
 
-// A tailor's own share of one garment: added up within a department but not
-// across them, since a suit's jacket and trouser work are on the same pieces.
+// A tailor's own share of one garment: every piece given to them, added up across
+// all the departments they hold it in (3 pieces in each of two departments is 6).
 export const tailorPiecesOnItem = (item, tailorName) => {
   const shares = Array.isArray(item?.tailorAssignments) ? item.tailorAssignments : [];
   if (shares.length) {
-    const byDepartment = new Map();
-    shares.filter((line) => line.tailor === tailorName).forEach((line) => {
-      byDepartment.set(line.department, (byDepartment.get(line.department) || 0) + asPieces(line.pieces));
-    });
-    return byDepartment.size ? Math.max(...byDepartment.values()) : 0;
+    return shares.filter((line) => line.tailor === tailorName).reduce((sum, line) => sum + asPieces(line.pieces), 0);
   }
   return Array.isArray(item?.tailors) && item.tailors.includes(tailorName) ? asPieces(item.pieces) : 0;
 };
@@ -572,7 +568,11 @@ export const readyBlockReason = (job, departmentName = (key) => key) => {
 };
 
 // "2 of 7 pieces assigned", for a garment made more than once.
-export const pieceShareLabel = (mine, total) => (asPieces(total) > 1 ? `${mine} of ${asPieces(total)} pieces assigned` : '');
+// Held in several departments, a tailor's pieces can come to more than the garment's count.
+export const pieceShareLabel = (mine, total) => {
+  if (asPieces(total) <= 1) return '';
+  return Number(mine) > asPieces(total) ? `${mine} pieces assigned (${asPieces(total)} in each department)` : `${mine} of ${asPieces(total)} pieces assigned`;
+};
 
 // A sheet Production was stopped on. Before it is resubmitted, and after, only
 // its correctable details may be changed (the server holds the same rule).
