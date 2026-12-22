@@ -26,3 +26,13 @@ Feature: A tailor given a garment in two departments is credited with the pieces
       | role               | page          |
       | Production Manager | Production    |
       | Store Manager      | Order Sheets  |
+
+  Scenario: One tailor holding a garment in two departments is scored in each department on its own
+    Given an order of 3 pieces in two departments, all given to one tailor in both
+    And that tailor has finished the work and Production has marked it Ready
+    When the Production Manager scores that tailor 9 in the first department
+    Then the tailor should be scored 9 in the first department only
+    And the tailor should still need scoring in the second department
+    When the Owner scores that tailor 4 in the second department
+    Then the tailor's scores should be 9 and 4, kept apart
+    And scoring that tailor for a department they do not work in should be refused

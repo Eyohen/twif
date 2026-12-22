@@ -688,9 +688,28 @@ export const fabricEntryLabel = (entry) => {
 export const fabricRequirementOf = (item) => String(item?.fabricRequirement?.details || '').trim();
 
 // Every score this tailor was given on this order, out of ten.
+// The departments a tailor holds one garment in, when it is more than one: each is
+// scored on its own. Otherwise the garment carries a single score for them.
+export const scoreDepartmentsOf = (item, tailorName) => {
+  const held = [...new Set((Array.isArray(item?.tailorAssignments) ? item.tailorAssignments : [])
+    .filter((line) => line.tailor === tailorName).map((line) => line.department).filter(Boolean))];
+  return held.length > 1 ? held : [];
+};
+
+// The scores given to a tailor on one garment: one per department where they hold
+// several, otherwise the garment's single score.
+const scoresOnItem = (item, tailorName) => {
+  const departments = scoreDepartmentsOf(item, tailorName);
+  if (departments.length) {
+    const given = departments.map((department) => item.departmentScores?.[department]?.[tailorName]?.score);
+    if (given.some((score) => score !== undefined)) return given;
+  }
+  return [item.scores?.[tailorName]?.score];
+};
+
 export const scoresForTailor = (job, tailorName) => (job?.items || [])
-  .map((item) => item.scores?.[tailorName]?.score)
-  .filter((score) => Number.isFinite(Number(score)))
+  .flatMap((item) => scoresOnItem(item, tailorName))
+  .filter((score) => score !== null && score !== undefined && score !== '' && Number.isFinite(Number(score)))
   .map(Number);
 
 // A tailor's average across a set of jobs, or null when nothing has been

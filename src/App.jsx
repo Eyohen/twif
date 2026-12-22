@@ -40,7 +40,7 @@ import {
   dateInputValue, customerStatus, paymentStatusLabels, invoiceApprovalStatus, invoiceDisplayApproval, invoiceReviewLabel,
   isInvoiceApproved, canShowJobInProduction, productionBlockReason, productionJobFromInvoice,
   mergeJobsByInvoice, classNames, isAwaitingPayment, isFullyPaid, paidPercent, DEFAULT_RELEASE_PERCENT,
-  worksOnJob, jobTailors, jobPieceTotal, tailorPiecesOnJob, averageScore, byRecentUpdate, wasStopped,
+  worksOnJob, jobTailors, jobPieceTotal, scoreDepartmentsOf, tailorPiecesOnJob, averageScore, byRecentUpdate, wasStopped,
   invoiceDocumentPayload, PERIOD_OPTIONS, filterByPeriod, periodTrend, isEliteCustomer,
   periodWindow, previousWindow, withinWindow, changeAgainst, changeLabel, LOG_PERIODS, paymentsRecordedIn, lineDiscountAmount, fabricEntryLabel, fabricRequirementOf,
   amountReceived, invoicePayable, formatMoment, CUSTOMER_TRACKING_STEPS,
@@ -6104,9 +6104,9 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
       tailorAssignments.length ? `${item.item || 'Item'} assigned to ${[...new Set(tailorAssignments.map((line) => line.tailor))].join(', ')}` : 'Assignment removed');
   };
 
-  const score = (index, name, value) => {
-    write('scores', { scores: [{ itemIndex: index, tailor: name, score: Number(value) }] },
-      `${name} scored ${value} out of 10`);
+  const score = (index, name, value, department) => {
+    write('scores', { scores: [{ itemIndex: index, tailor: name, score: Number(value), ...(department ? { department } : {}) }] },
+      `${name} scored ${value} out of 10${department ? ` for ${departments.find((entry) => entry.key === department)?.name || department}` : ''}`);
   };
 
   return (
@@ -6235,7 +6235,25 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
           {(item.tailors || []).length ? (
             <div className="tailor-assign-scores">
               <strong className="tailor-assign-scores-title">Score tailors</strong>
-              {ready ? (item.tailors || []).map((name) => (
+              {ready ? (item.tailors || []).map((name) => {
+                const scoredIn = scoreDepartmentsOf(item, name);
+                if (scoredIn.length) {
+                  return scoredIn.map((departmentKey) => {
+                    const mark = item.departmentScores?.[departmentKey]?.[name];
+                    const departmentLabel = departments.find((entry) => entry.key === departmentKey)?.name || departmentKey;
+                    return (
+                      <label key={`${name}-${departmentKey}`}>
+                        <span>{name} · {departmentLabel}{mark ? '' : ' · not scored'}</span>
+                        <select value={mark?.score ?? ''} disabled={saving} aria-label={`Score ${name} for ${departmentLabel}`}
+                          onChange={(event) => score(index, name, event.target.value, departmentKey)}>
+                          <option value="" disabled>Score…</option>
+                          {Array.from({ length: 11 }, (_, point) => <option key={point} value={point}>{point} / 10</option>)}
+                        </select>
+                      </label>
+                    );
+                  });
+                }
+                return (
                 <label key={name}>
                   <span>{name}{item.scores?.[name] ? '' : ' · not scored'}</span>
                   <select
@@ -6247,7 +6265,8 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
                     {Array.from({ length: 11 }, (_, mark) => <option key={mark} value={mark}>{mark} / 10</option>)}
                   </select>
                 </label>
-              )) : (
+                );
+              }) : (
                 <p className="tailor-assign-note">
                   Opens once this job is marked ready — it is {String(job.status || 'not started').toLowerCase()}.
                 </p>
@@ -6431,7 +6450,12 @@ function DepartmentFabricPicker({ fabrics, inventory, allocated, readOnly = fals
 
 // Ready work with a tailor on it that nobody has marked yet.
 const unscoredCount = (job) => (job.items || []).reduce((total, item) => (
-  total + (item.tailors || []).filter((name) => item.scores?.[name]?.score === undefined).length
+  total + (item.tailors || []).reduce((count, name) => {
+    const units = scoreDepartmentsOf(item, name);
+    return count + (units.length
+      ? units.filter((department) => item.departmentScores?.[department]?.[name]?.score === undefined).length
+      : (item.scores?.[name]?.score === undefined ? 1 : 0));
+  }, 0)
 ), 0);
 
 // The Inventory Manager's view of production: what is due and who has it, to see
