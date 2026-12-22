@@ -11735,3 +11735,27 @@ button.stat.is-link:focus-visible { outline:2px solid #e7a62d; outline-offset:2p
 .os-page .ia-table .ia-actions { white-space: nowrap !important; }
 .os-page .ia-table .ia-date span { display: block; font-size: 13px; color: #5a4e42; }
 .os-page .ia-table .ia-actions > div { flex-wrap: nowrap; }
+
+/* ── My Stock Adjustments: buttons that look like buttons, and tidy cells ── */
+.sa-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 12px; border: 1px solid #ddd5c8; border-radius: 6px; background: #fff; color: #5a4e42; font: inherit; font-size: 12.5px; font-weight: 700; line-height: 1.2; cursor: pointer; white-space: nowrap; transition: background .12s, border-color .12s, box-shadow .12s; }
+.sa-btn:hover:not(:disabled) { background: #faf7f3; border-color: #c9bca9; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
+.sa-btn:focus-visible { outline: 2px solid #c97b08; outline-offset: 2px; }
+.sa-btn:disabled { opacity: .5; cursor: not-allowed; }
+.sa-edit { background: #fff8ec; border-color: #ecd2a0; color: #8a5a08; }
+.sa-edit:hover:not(:disabled) { background: #fff0d4; border-color: #d9b56a; }
+.sa-recall { background: #fff5f0; border-color: #f3c5b5; color: #8a3520; }
+.sa-recall:hover:not(:disabled) { background: #fde8e0; border-color: #e5a894; }
+.sa-primary { background: #1a1611; border-color: #1a1611; color: #fff; }
+.sa-primary:hover:not(:disabled) { background: #3a3128; border-color: #3a3128; }
+.sa-danger { background: #8a3520; border-color: #8a3520; color: #fff; }
+.sa-danger:hover:not(:disabled) { background: #6f2a19; border-color: #6f2a19; }
+.sa-table th, .sa-table td { overflow-wrap: normal; word-break: normal; vertical-align: middle; white-space: nowrap; padding: 11px 12px; text-align: left; }
+.sa-table td:first-child { white-space: normal; min-width: 160px; font-weight: 700; }
+.sa-form { display: grid; gap: 12px; }
+.sa-form label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: #5a4e42; }
+.sa-form select, .sa-form input { padding: 8px 10px; border: 1px solid #ddd5c8; border-radius: 6px; font: inherit; font-size: 13px; font-weight: 400; color: #1a1611; background: #fff; }
+.sa-form select:focus, .sa-form input:focus { outline: 2px solid #c97b08; outline-offset: 1px; }
+.approvals-confirm > div button.sa-btn.sa-primary:not(.approvals-bulk-approve):not(.approvals-bulk-reject) { background: #1a1611; border-color: #1a1611; color: #fff; }
+.approvals-confirm > div button.sa-btn.sa-primary:not(.approvals-bulk-approve):not(.approvals-bulk-reject):hover:not(:disabled) { background: #3a3128; border-color: #3a3128; }
+.approvals-confirm > div button.sa-btn.sa-danger:not(.approvals-bulk-approve):not(.approvals-bulk-reject) { background: #8a3520; border-color: #8a3520; color: #fff; }
+.approvals-confirm > div button.sa-btn.sa-danger:not(.approvals-bulk-approve):not(.approvals-bulk-reject):hover:not(:disabled) { background: #6f2a19; border-color: #6f2a19; }

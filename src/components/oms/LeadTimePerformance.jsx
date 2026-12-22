@@ -6,6 +6,18 @@ import { api } from '../../lib/api';
 // marked ready on or before it is On Time, after it is Delayed. The server works
 // it out and answers only for the stores the signed-in person may see, so a Store
 // Manager gets their own store and nobody else's.
+// "22 Dec 2026", from a YYYY-MM-DD day.
+const dayLabel = (iso) => {
+  const at = new Date(`${iso}T12:00:00`);
+  return Number.isNaN(at.getTime()) ? iso : at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+};
+// The period a report section is showing, in words.
+const periodWords = (from, to) => {
+  if (from && to) return from === to ? `on ${dayLabel(from)}` : `from ${dayLabel(from)} to ${dayLabel(to)}`;
+  if (from) return `from ${dayLabel(from)}`;
+  if (to) return `up to ${dayLabel(to)}`;
+  return '';
+};
 const percent = (value) => (value === null || value === undefined ? '—' : `${value}%`);
 
 export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '', to: reportTo = '', audience = 'store' }) {
@@ -36,7 +48,9 @@ export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '
       <Timer size={16} strokeWidth={1.5} style={{ color: '#c97b08' }} />
       <div>
         <strong>{own ? 'Lead-Time Performance' : 'Store Manager Lead-Time Performance'}</strong>
-        <p>{audience === 'production'
+        <p data-testid="lead-time-period">{!own
+          ? `Orders marked Ready ${periodWords(from, to)}, against the delivery date the Store Manager chose.`.replace('Ready ,', 'Ready,')
+          : audience === 'production'
           ? `Orders Production marked Ready${scope === 'custom' && (customFrom || customTo) ? ` ${customFrom ? `from ${customFrom} ` : ''}${customTo ? `to ${customTo}` : ''}` : ''}, against the delivery date the Store Manager chose. All stores.`
           : own && scope === 'custom' && (customFrom || customTo)
             ? `Orders marked Ready ${customFrom ? `from ${customFrom} ` : ''}${customTo ? `to ${customTo} ` : ''}against the delivery date you chose.`

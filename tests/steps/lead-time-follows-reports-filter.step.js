@@ -35,3 +35,27 @@ Then(/^the lead-time stores should match the server for (.+)$/, async function (
       .toEqual([String(store.ready), String(store.onTime), String(store.delayed), store.onTimePercent === null ? '—' : `${store.onTimePercent}%`, store.delayedPercent === null ? '—' : `${store.delayedPercent}%`]);
   }
 });
+
+const words = (from, to) => {
+  const label = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return from === to ? `on ${label(from)}` : `from ${label(from)} to ${label(to)}`;
+};
+Then(/^the lead-time heading should name the (.+) dates$/, async function (label) {
+  const [from, to] = rangeFor(label);
+  await expect(this.page.locator('.lead-time-panel[aria-label="Store Manager Lead-Time Performance"] [data-testid="lead-time-period"]'))
+    .toHaveText(`Orders marked Ready ${words(from, to)}, against the delivery date the Store Manager chose.`, { timeout: 20000 });
+});
+const totals = async (world) => {
+  const row = world.page.locator('.lead-time-table tfoot tr td');
+  await expect(row.first()).toBeVisible({ timeout: 20000 });
+  const cells = await row.allInnerTexts();
+  return { ready: Number(cells[1]), delayed: Number(cells[3]) };
+};
+Then('the lead-time section should count at least one delayed order', async function () {
+  await expect.poll(async () => (await totals(this)).delayed, { timeout: 20000 }).toBeGreaterThan(0);
+});
+Then('the lead-time section should count no orders at all', async function () {
+  await expect.poll(async () => (await totals(this)).ready, { timeout: 20000 }).toBe(0);
+  const cells = await this.page.locator('.lead-time-table tfoot tr td').allInnerTexts();
+  expect(cells.slice(4)).toEqual(['—', '—']);
+});

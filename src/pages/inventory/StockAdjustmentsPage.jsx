@@ -100,7 +100,7 @@ export default function StockAdjustmentsPage({ onBack, onChanged }) {
       {message.text ? <div className="invoice-message" role="status" style={message.tone === 'error' ? { color: '#8a3520' } : undefined}>{message.text}</div> : null}
 
       <div className="os-card" style={{ overflowX: 'auto' }}>
-        <table className="os-table" aria-label="Stock adjustments">
+        <table className="os-table sa-table" aria-label="Stock adjustments">
           <thead>
             <tr>{['Item', 'Type', 'Quantity', 'Store', 'Submitted', 'Status', 'Actions'].map((heading) => <th key={heading}>{heading}</th>)}</tr>
           </thead>
@@ -122,8 +122,8 @@ export default function StockAdjustmentsPage({ onBack, onChanged }) {
                   <td>
                     {pending ? (
                       <span style={{ display: 'inline-flex', gap: 6 }}>
-                        {move?.recorded ? <button type="button" onClick={() => setEditing({ id: request.id, item: request.fabric?.name, unit: request.fabric?.unit, action: move.action, amount: String(move.amount), store: move.store, note: move.note || '' })}><Edit2 size={12} /> Edit</button> : null}
-                        <button type="button" onClick={() => setRecalling(request)}><Undo2 size={12} /> Recall</button>
+                        {move?.recorded ? <button type="button" onClick={() => setEditing({ id: request.id, item: request.fabric?.name, unit: request.fabric?.unit, action: move.action, amount: String(move.amount), store: move.store, note: move.note || '' })} className="sa-btn sa-edit"><Edit2 size={12} /> Edit</button> : null}
+                        <button type="button" className="sa-btn sa-recall" onClick={() => setRecalling(request)}><Undo2 size={12} /> Recall</button>
                       </span>
                     ) : <span style={{ color: '#8a7a6a' }}>Locked</span>}
                   </td>
@@ -135,9 +135,9 @@ export default function StockAdjustmentsPage({ onBack, onChanged }) {
       </div>
 
       {editing ? (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Edit stock adjustment">
-          <form className="modal-card" onSubmit={saveEdit} style={{ display: 'grid', gap: 10, padding: 20, maxWidth: 420 }}>
-            <h3 style={{ margin: 0 }}>Edit adjustment · {editing.item}</h3>
+        <div className="approvals-confirm-backdrop" onClick={() => setEditing(null)}>
+          <form className="approvals-confirm sa-form" role="dialog" aria-modal="true" aria-label="Edit stock adjustment" onSubmit={saveEdit} onClick={(event) => event.stopPropagation()}>
+            <h3>Edit adjustment · {editing.item}</h3>
             <label>Type
               <select value={editing.action} onChange={(event) => setEditing({ ...editing, action: event.target.value })} aria-label="Adjustment type">
                 <option value="add">Addition</option>
@@ -156,22 +156,22 @@ export default function StockAdjustmentsPage({ onBack, onChanged }) {
             <label>Reason
               <input value={editing.note} onChange={(event) => setEditing({ ...editing, note: event.target.value })} aria-label="Adjustment reason" />
             </label>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button type="button" onClick={() => setEditing(null)}>Cancel</button>
-              <button type="submit" disabled={busy || !(Number(editing.amount) > 0)}>{busy ? 'Saving…' : 'Save changes'}</button>
+            <div>
+              <button type="button" className="sa-btn" onClick={() => setEditing(null)}>Cancel</button>
+              <button type="submit" className="sa-btn sa-primary" disabled={busy || !(Number(editing.amount) > 0)}>{busy ? 'Saving…' : 'Save changes'}</button>
             </div>
           </form>
         </div>
       ) : null}
 
       {recalling ? (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Recall stock adjustment">
-          <div className="modal-card" style={{ display: 'grid', gap: 10, padding: 20, maxWidth: 420 }}>
-            <h3 style={{ margin: 0 }}>Recall this adjustment?</h3>
-            <p style={{ margin: 0 }}>{movementOf(recalling) ? `${movementOf(recalling).action === 'add' ? 'Adding' : 'Deducting'} ${movementOf(recalling).amount} ${recalling.fabric?.unit || ''} of ${recalling.fabric?.name}.` : `The change to ${recalling.fabric?.name}.`} It will leave the approval queue and no stock will change.</p>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button type="button" onClick={() => setRecalling(null)}>Keep it</button>
-              <button type="button" onClick={recall} disabled={busy}>{busy ? 'Recalling…' : 'Recall adjustment'}</button>
+        <div className="approvals-confirm-backdrop" onClick={() => setRecalling(null)}>
+          <div className="approvals-confirm" role="alertdialog" aria-modal="true" aria-label="Recall stock adjustment" onClick={(event) => event.stopPropagation()}>
+            <h3>Recall this adjustment?</h3>
+            <p>{movementOf(recalling) ? `${movementOf(recalling).action === 'add' ? 'Adding' : 'Deducting'} ${movementOf(recalling).amount} ${recalling.fabric?.unit || ''} of ${recalling.fabric?.name}.` : `The change to ${recalling.fabric?.name}.`} It will leave the approval queue and no stock will change.</p>
+            <div>
+              <button type="button" className="sa-btn" onClick={() => setRecalling(null)}>Keep it</button>
+              <button type="button" className="sa-btn sa-danger" onClick={recall} disabled={busy}>{busy ? 'Recalling…' : 'Recall adjustment'}</button>
             </div>
           </div>
         </div>
