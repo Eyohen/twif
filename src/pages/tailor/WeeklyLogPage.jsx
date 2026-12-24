@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle, Clock, BarChart2, TrendingUp, Calendar, ChevronLeft, ChevronRight, HelpCircle, Award } from 'lucide-react';
 import { Status } from '../../components/oms/Common';
-import { worksOnJob, LOG_PERIODS, periodWindow, todayIso, tailorTiming, tailorPiecesOnJob, pieceShareLabel } from '../../utils/oms';
+import { worksOnJob, tailorJobStatus, LOG_PERIODS, periodWindow, todayIso, tailorTiming, tailorPiecesOnJob, pieceShareLabel } from '../../utils/oms';
 import { api } from '../../lib/api';
 import { MyTargetCard, TargetHistory, useMyTargetWeeks } from '../../components/oms/TailorTargets';
 import WeekLogDetails from '../../components/oms/WeekLogDetails';
@@ -80,7 +80,9 @@ export default function WeeklyLogPage({ currentRole, productionJobs = [] }) {
 
   const completedJobs = log || [];
   // Work still open is the tailor's current load whichever week is on screen.
-  const activeJobs = assignedJobs.filter((order) => !['Ready', 'Ready for Collection', 'Completed'].includes(order.status));
+  const myDepartments = [...(Array.isArray(currentRole?.tailorDepartments) ? currentRole.tailorDepartments : []), currentRole?.tailorDepartment].filter(Boolean);
+  // The same reading My Tasks uses, so "In Progress" is the same number on both pages.
+  const activeJobs = assignedJobs.filter((order) => tailorJobStatus(order, tailorName, myDepartments) === 'in_progress');
   // Counted in garment pieces, the same as the weekly target.
   const completedPieces = completedJobs.reduce((sum, job) => sum + (job.pieces || 1), 0);
   const activePieces = activeJobs.reduce((sum, job) => sum + tailorPiecesOnJob(job, tailorName, [...(Array.isArray(currentRole?.tailorDepartments) ? currentRole.tailorDepartments : []), currentRole?.tailorDepartment].filter(Boolean)), 0);

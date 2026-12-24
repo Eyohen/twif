@@ -513,6 +513,31 @@ export const jobTailors = (job) => {
   return [...new Set([...fromItems, ...named])];
 };
 
+// Where one tailor stands on one job: 'ready' once their own department(s) are
+// done (or the order itself is Ready), 'in_progress' once the order is under
+// way, otherwise 'in_queue'. My Tasks and My Log both read this, so the two
+// pages cannot count the same job differently.
+export const tailorJobStatus = (order, tailorName, tailorDepartments = []) => {
+  const belongs = (item) => {
+    const departments = Array.isArray(item?.departments) ? item.departments : [];
+    const assigned = Array.isArray(item?.tailors) ? item.tailors.includes(tailorName) : true;
+    return assigned && (!departments.length || departments.some((department) => tailorDepartments.includes(department)));
+  };
+  const items = order.items?.length ? order.items.filter(belongs) : (belongs(order) ? [order] : []);
+  const mineDone = items.length > 0 && items.every((item) => {
+    if (Array.isArray(item.tailorAssignments) && item.tailorAssignments.some((line) => line.tailor === tailorName)) {
+      return Boolean(item.tailorReadyAt?.[tailorName]);
+    }
+    const owned = (item.departments || []).filter((department) => tailorDepartments.includes(department));
+    return owned.length
+      ? owned.every((department) => item.departmentReady?.[department])
+      : tailorDepartments.some((department) => item.departmentReady?.[department]);
+  });
+  if (order.status === 'Ready' || order.status === 'Ready for Collection' || mineDone) return 'ready';
+  if (order.status === 'In Progress') return 'in_progress';
+  return 'in_queue';
+};
+
 export const worksOnJob = (job, tailorName) => (
   Boolean(tailorName) && jobTailors(job).includes(tailorName)
 );

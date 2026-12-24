@@ -2,10 +2,11 @@ import { orderedMeasurementEntries } from '../../utils/measurements';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CheckSquare, Clock, User, Package, ArrowRight, Play, CheckCircle, ChevronDown, ChevronUp, Calendar, Ruler, Image, Scissors, Filter } from 'lucide-react';
-import { worksOnJob, useDepartments, tailorFinishedAt, scoresForTailor, fabricEntryLabel, fabricRequirementOf, tailorDueDateOf, tailorDueDateFor, tailorTiming, tailorPiecesOnItem, tailorPiecesOnJob, pieceShareLabel } from '../../utils/oms';
+import { worksOnJob, tailorJobStatus, useDepartments, tailorFinishedAt, scoresForTailor, fabricEntryLabel, fabricRequirementOf, tailorDueDateOf, tailorDueDateFor, tailorTiming, tailorPiecesOnItem, tailorPiecesOnJob, pieceShareLabel } from '../../utils/oms';
 import { departmentConfig } from '../../config/departmentFields';
 import JobCommentThread from '../../components/oms/JobCommentThread';
 import Pagination from '../../components/oms/Pagination';
+import { api } from '../../lib/api';
 import { displayPictures, mergeStyleImages, safePictureUrl, useStyleImages } from '../../utils/styleImages';
 
 // Mark Ready marks this tailor's own department as done, with the time it
@@ -142,34 +143,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
     setSearchParams({}, { replace: true });
   }, [requestedInvoice, allAssigned, setSearchParams]);
 
-  // The order as a whole isn't Ready until every assigned department is —
-  // but this tailor's own part can be done well before that, and their task
-  // list should say so rather than still showing "in progress" on work
-  // they've already finished just because someone else's hasn't.
-  const myDepartmentReady = (order) => {
-    const items = order.items?.length ? order.items.filter(itemBelongsToTailor) : (itemBelongsToTailor(order) ? [order] : []);
-    return items.length > 0 && items.every((item) => {
-      // Where the item's pieces were shared among tailors, this tailor is done when
-      // they have marked their own share ready, whatever the others have done.
-      if (Array.isArray(item.tailorAssignments) && item.tailorAssignments.some((line) => line.tailor === tailorName)) {
-        return Boolean(item.tailorReadyAt?.[tailorName]);
-      }
-      const owned = (item.departments || []).filter((department) => tailorDepartments.includes(department));
-      // A job that carries no department of this tailor's — an older or single-item
-      // sheet — is only ready once their own department has been marked ready. It
-      // used to count as ready, so every such job showed "Work completed" before
-      // anyone had started it and Start Work never appeared.
-      return owned.length
-        ? owned.every((department) => item.departmentReady?.[department])
-        : tailorDepartments.some((department) => item.departmentReady?.[department]);
-    });
-  };
-
-  const getStatus = (order) => {
-    if (order.status === 'Ready' || order.status === 'Ready for Collection' || myDepartmentReady(order)) return 'ready';
-    if (order.status === 'In Progress') return 'in_progress';
-    return 'in_queue';
-  };
+  const getStatus = (order) => tailorJobStatus(order, tailorName, tailorDepartments);
 
   const openConfirm = (next) => {
     setError('');
@@ -201,10 +175,27 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
   const range = compact ? null : taskWindow(period, rangeFrom, rangeTo);
   // The date Production gave this tailor, for the departments they are on.
   const dueDateOf = (order) => tailorDueDateOf(order, tailorName, tailorDepartments);
+  // Finished work is counted the way My Log counts it: the server's own list of
+  // what this tailor finished in the range. The two pages used to date it
+  // differently (this one by the day it was finished, the log by the day it was
+  // handed over), so the same year gave different totals.
+  const [finishedLog, setFinishedLog] = useState(null);
+  const logFrom = range ? new Date(Math.max(range.start.getTime(), Date.UTC(2000, 0, 1))).toISOString() : '';
+  const logTo = range ? new Date(Math.min(range.end.getTime(), Date.UTC(2100, 0, 1))).toISOString() : '';
+  useEffect(() => {
+    if (!range) { setFinishedLog(null); return undefined; }
+    let cancelled = false;
+    setFinishedLog(null);
+    api.get('/oms/tailor-targets/me/jobs', { params: { from: logFrom, to: logTo } })
+      .then((response) => { if (!cancelled) setFinishedLog(response.data?.data?.jobs || []); })
+      .catch(() => { if (!cancelled) setFinishedLog(null); });
+    return () => { cancelled = true; };
+  }, [logFrom, logTo]);
+  const finishedInvoices = finishedLog ? new Map(finishedLog.map((job) => [job.invoiceNumber, job.pieces || 1])) : null;
   const inPeriod = range
     ? allAssigned.filter((order) => {
-      // Finished work belongs to the day it was finished, as it does on My Log, so the
-      // two pages count the same tasks for the same dates.
+      if (getStatus(order) === 'ready' && finishedInvoices) return finishedInvoices.has(order.invoiceNumber);
+      // Until the server's list arrives (or if it cannot be read), finished work is dated by its finish day.
       const finished = getStatus(order) === 'ready' ? taskDate(tailorFinishedAt(order, tailorName, tailorDepartments)) : null;
       const at = finished || taskDate(dueDateOf(order)) || taskDate(order.updatedAt);
       return at && at >= range.start && at <= range.end;
@@ -212,9 +203,16 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
     : allAssigned;
 
   // The figures count garment pieces, the same as the weekly target.
-  const piecesIn = (status) => inPeriod.filter((order) => getStatus(order) === status)
-    .reduce((sum, order) => sum + tailorPiecesOnJob(order, tailorName, tailorDepartments), 0);
-  const tasksIn = (status) => inPeriod.filter((order) => getStatus(order) === status).length;
+  // Completed is the server's own count of what this tailor finished in the range, the
+  // figure My Log shows, which counts a garment as soon as the tailor's own part of it is
+  // marked ready even while another garment on the same order is still open.
+  const piecesIn = (status) => (status === 'ready' && finishedLog
+    ? finishedLog.reduce((sum, job) => sum + (job.pieces || 1), 0)
+    : inPeriod.filter((order) => getStatus(order) === status)
+      .reduce((sum, order) => sum + tailorPiecesOnJob(order, tailorName, tailorDepartments), 0));
+  const tasksIn = (status) => (status === 'ready' && finishedLog
+    ? finishedLog.length
+    : inPeriod.filter((order) => getStatus(order) === status).length);
   const inQueue = piecesIn('in_queue');
   const inProgress = piecesIn('in_progress');
   const ready = piecesIn('ready');
