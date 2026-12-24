@@ -11,6 +11,8 @@ export default function ItemDetailsPage({ itemId, fallbackItem, onBack, onEdit, 
   // full record and its movements replace it.
   const [item, setItem] = useState(fallbackItem || null);
   const [allocations, setAllocations] = useState([]);
+  // The stock ledger: every add, adjustment, release and return, with reason, person and time.
+  const [ledger, setLedger] = useState([]);
   const [loadError, setLoadError] = useState('');
   const stores = useStores();
   const [photoOpen, setPhotoOpen] = useState(false);
@@ -25,6 +27,9 @@ export default function ItemDetailsPage({ itemId, fallbackItem, onBack, onEdit, 
         setLoadError('');
       })
       .catch(() => { if (live) setLoadError('The latest details for this item could not be loaded.'); });
+    api.get(`/oms/fabrics/${itemId}/stock-log`)
+      .then((response) => { if (live) setLedger(response.data?.data?.movements || []); })
+      .catch(() => {});
     return () => { live = false; };
   }, [itemId, fallbackItem]);
 
@@ -176,12 +181,37 @@ export default function ItemDetailsPage({ itemId, fallbackItem, onBack, onEdit, 
               <h3 style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                 <AlignLeft size={13} />Stock Movements
               </h3>
-              <span style={{ fontSize: 12, color: '#8a7a6a' }}>{allocations.length ? `${allocations.length} recorded` : ''}</span>
+              <span style={{ fontSize: 12, color: '#8a7a6a' }}>{ledger.length ? `${ledger.length} recorded` : allocations.length ? `${allocations.length} recorded` : ''}</span>
             </header>
+            {ledger.length ? (
+              <div style={{ overflowX: 'auto' }}>
+                <table className="stock-ledger" aria-label="Stock ledger">
+                  <thead>
+                    <tr><th>Date and time</th><th>What happened</th><th>Change</th><th>Balance after</th><th>Reason</th><th>By</th></tr>
+                  </thead>
+                  <tbody>
+                    {ledger.map((row) => {
+                      const change = Number(row.change);
+                      const label = { opening: 'Stock added', adjustment: 'Adjustment', usage: 'Used on an order', return: 'Returned from an order' }[row.type] || row.type;
+                      return (
+                        <tr key={row.id}>
+                          <td>{formatMoment(row.createdAt)}</td>
+                          <td>{label}{row.store ? <small style={{ display: 'block', color: '#8a7a6a' }}>{stores.find((store) => store.key === row.store)?.name || row.store}</small> : null}</td>
+                          <td><strong style={{ color: change < 0 ? '#9a3412' : '#2a7d4f' }}>{change > 0 ? '+' : ''}{formatInventoryNumber(change)} {unit}</strong></td>
+                          <td>{formatInventoryNumber(row.balanceAfter)} {unit}</td>
+                          <td>{row.reason}</td>
+                          <td>{row.byName}{row.byRole ? <small style={{ display: 'block', color: '#8a7a6a' }}>{String(row.byRole).replace(/_/g, ' ')}</small> : null}{row.approvedBy ? <small style={{ display: 'block', color: '#8a7a6a' }}>approved by {row.approvedBy}</small> : null}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
             {/* This table used to list five invented movements and three invented
                 allocations — dates, reference numbers and balances that belonged
                 to no item. It now shows what production actually took. */}
-            {allocations.length ? (
+            {!ledger.length && allocations.length ? (
               <table>
                 <thead>
                   <tr>
@@ -204,12 +234,12 @@ export default function ItemDetailsPage({ itemId, fallbackItem, onBack, onEdit, 
                   ))}
                 </tbody>
               </table>
-            ) : (
+            ) : ledger.length ? null : (
               <p style={{ margin: 0, padding: '18px 4px', fontSize: 13, color: '#8a7a6a' }}>
                 Nothing has been allocated from this item yet. Stock moves out when production takes it against a job.
               </p>
             )}
-            {allocations.length ? (
+            {!ledger.length && allocations.length ? (
               <footer>Total allocated <b>{formatInventoryNumber(totalAllocated)} {unit}</b></footer>
             ) : null}
           </article>

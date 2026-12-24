@@ -24,7 +24,7 @@ const periodWords = (from, to) => {
 };
 const percent = (value) => (value === null || value === undefined ? '—' : `${value}%`);
 
-export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '', to: reportTo = '', audience = 'store', followPage = false }) {
+export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '', to: reportTo = '', audience = 'store', followPage = false, ownFilter: selfFiltered = false }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   // On a Store Manager's own Overview the section has a range of its own: all
@@ -35,10 +35,13 @@ export default function LeadTimePerformance({ mode = 'own', from: reportFrom = '
   const [customTo, setCustomTo] = useState('');
   const own = mode === 'own';
   // A Store Manager's section follows the Overview's own period filter, so it has none of its own.
-  const ownFilter = own && !followPage;
+  // The Production Manager's per-store report keeps a filter of its own, as production
+  // is not tied to the Overview's period; the Owner's and Admin's follow the page.
+  const ownFilter = (own && !followPage) || (!own && selfFiltered);
+  const usesOwnRange = ownFilter;
   const picked = scope === 'all' ? { from: '', to: '' } : reportRange(scope, customFrom, customTo);
-  const from = followPage || !own ? reportFrom : (scope === 'custom' ? customFrom : picked.from);
-  const to = followPage || !own ? reportTo : (scope === 'custom' ? customTo : picked.to);
+  const from = usesOwnRange ? (scope === 'custom' ? customFrom : picked.from) : reportFrom;
+  const to = usesOwnRange ? (scope === 'custom' ? customTo : picked.to) : reportTo;
 
   useEffect(() => {
     let cancelled = false;

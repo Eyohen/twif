@@ -500,6 +500,8 @@ export const productionBlockReason = (job, invoices, releasePercent = DEFAULT_RE
     }
   }
   if (!hasMeasurements(job)) return 'Measurements missing';
+  // Fabric the order still needs is not in stock (the server keeps this up to date as stock moves).
+  if (job.fabricHold?.reason) return job.fabricHold.reason;
   return null;
 };
 
@@ -688,18 +690,23 @@ export const fabricEntryLabel = (entry) => {
 export const fabricRequirementOf = (item) => String(item?.fabricRequirement?.details || '').trim();
 
 // Every score this tailor was given on this order, out of ten.
-// The departments a tailor holds one garment in, when it is more than one: each is
-// scored on its own. Otherwise the garment carries a single score for them.
-export const scoreDepartmentsOf = (item, tailorName) => {
-  const held = [...new Set((Array.isArray(item?.tailorAssignments) ? item.tailorAssignments : [])
-    .filter((line) => line.tailor === tailorName).map((line) => line.department).filter(Boolean))];
-  return held.length > 1 ? held : [];
+// The departments a tailor holds one garment in: each allocation is scored on its own.
+// An older garment that only names its tailor holds them in each of its departments
+// that they work in, so those are scored apart too, where their departments are known.
+export const scoreDepartmentsOf = (item, tailorName, tailorDepartments = []) => {
+  const shares = Array.isArray(item?.tailorAssignments) ? item.tailorAssignments : [];
+  const held = shares.length
+    ? [...new Set(shares.filter((line) => line.tailor === tailorName).map((line) => line.department).filter(Boolean))]
+    : (Array.isArray(item?.tailors) && item.tailors.includes(tailorName)
+      ? (Array.isArray(item?.departments) ? item.departments : []).filter((department) => tailorDepartments.includes(department))
+      : []);
+  return held;
 };
 
 // The scores given to a tailor on one garment: one per department where they hold
 // several, otherwise the garment's single score.
-const scoresOnItem = (item, tailorName) => {
-  const departments = scoreDepartmentsOf(item, tailorName);
+const scoresOnItem = (item, tailorName, tailorDepartments) => {
+  const departments = scoreDepartmentsOf(item, tailorName, tailorDepartments);
   if (departments.length) {
     const given = departments.map((department) => item.departmentScores?.[department]?.[tailorName]?.score);
     if (given.some((score) => score !== undefined)) return given;
@@ -707,15 +714,22 @@ const scoresOnItem = (item, tailorName) => {
   return [item.scores?.[tailorName]?.score];
 };
 
-export const scoresForTailor = (job, tailorName) => (job?.items || [])
-  .flatMap((item) => scoresOnItem(item, tailorName))
+// The score record beside one tailor's allocation in one department. A garment scored
+// before departments were scored apart, with the tailor in just one, keeps that score.
+export const departmentScoreOf = (item, tailorName, department, tailorDepartments = []) => (
+  item?.departmentScores?.[department]?.[tailorName]
+  || (scoreDepartmentsOf(item, tailorName, tailorDepartments).length <= 1 ? item?.scores?.[tailorName] : undefined)
+);
+
+export const scoresForTailor = (job, tailorName, tailorDepartments = []) => (job?.items || [])
+  .flatMap((item) => scoresOnItem(item, tailorName, tailorDepartments))
   .filter((score) => score !== null && score !== undefined && score !== '' && Number.isFinite(Number(score)))
   .map(Number);
 
 // A tailor's average across a set of jobs, or null when nothing has been
 // scored — an unscored tailor is not a tailor who scored zero.
-export const averageScore = (jobs, tailorName) => {
-  const scores = jobs.flatMap((job) => scoresForTailor(job, tailorName));
+export const averageScore = (jobs, tailorName, tailorDepartments = []) => {
+  const scores = jobs.flatMap((job) => scoresForTailor(job, tailorName, tailorDepartments));
   if (!scores.length) return null;
   return scores.reduce((sum, score) => sum + score, 0) / scores.length;
 };
@@ -847,6 +861,8 @@ export const productionJobFromInvoice = (invoice, customers = []) => {
     collectedAt: sheet.collectedAt || null,
     productionLog: Array.isArray(sheet.productionLog) ? sheet.productionLog : [],
     fabricAllocated: Boolean(sheet.fabricAllocated),
+    // Set by the server while the fabric the order still needs is short in stock.
+    fabricHold: sheet.fabricHold && sheet.fabricHold.reason ? sheet.fabricHold : null,
     fabricUsage: sheet.fabricUsage || '',
     fabricUnit: sheet.fabricUnit || '',
     // These are all set on the order sheet and were not carried across when the

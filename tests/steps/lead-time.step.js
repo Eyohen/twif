@@ -163,12 +163,20 @@ Then("its figures should match the Owner's figures for Lekki", async function ()
 When('the {word} asks for the lead-time statistics', async function (role) { this.attempt = { status: () => 0 }; const r = await stats(this, role); this.attempt = { status: () => r.status }; });
 When('the {word} {word} asks for the lead-time statistics', async function (a, b) { const r = await stats(this, `${a} ${b}`); this.attempt = { status: () => r.status }; });
 
-const ownPanel = (world) => world.page.locator('.lead-time-panel[aria-label="Lead-Time Performance"]');
+// The Store Manager's panel is a row of cards; the Production Manager's is the per-store
+// table the Owner and Admin read, whose "All stores" row holds the totals.
+const perStore = (world) => world.role === 'Production Manager';
+const ownPanel = (world) => world.page.locator(perStore(world)
+  ? '.lead-time-panel[aria-label="Store Manager Lead-Time Performance"]'
+  : '.lead-time-panel[aria-label="Lead-Time Performance"]');
+const figureCells = (world) => (perStore(world) ? ownPanel(world).locator('.lead-time-table tfoot td') : ownPanel(world).locator('.lead-time-card strong'));
 const ownFigures = async (world) => {
-  const values = await ownPanel(world).locator('.lead-time-card strong').allInnerTexts();
-  return { ready: values[0], onTime: values[1], delayed: values[2], onTimePercent: values[3], delayedPercent: values[4] };
+  const values = await figureCells(world).allInnerTexts();
+  const at = perStore(world) ? 1 : 0;
+  return { ready: values[at], onTime: values[at + 1], delayed: values[at + 2], onTimePercent: values[at + 3], delayedPercent: values[at + 4] };
 };
-const settle = async (world) => { await expect(ownPanel(world).locator('.lead-time-card').first()).toBeVisible({ timeout: 15000 }); };
+const firstFigure = (world) => figureCells(world).nth(perStore(world) ? 1 : 0);
+const settle = async (world) => { await expect(firstFigure(world)).toBeVisible({ timeout: 15000 }); };
 
 When('I choose a custom lead-time range from today to today', async function () {
   const panel = ownPanel(this);
@@ -191,7 +199,7 @@ When('I choose all time for the lead-time figures', async function () {
 const percent = (value) => (value === null || value === undefined ? '—' : `${value}%`);
 const matchServer = async (world) => {
   const { data } = await stats(world, world.role === 'Production Manager' ? 'Production Manager' : 'Store Manager', world.ltRange || {});
-  await expect(ownPanel(world).locator('.lead-time-card strong').first()).toHaveText(String(data.total.ready), { timeout: 15000 });
+  await expect(firstFigure(world)).toHaveText(String(data.total.ready), { timeout: 15000 });
   expect(await ownFigures(world)).toEqual({
     ready: String(data.total.ready), onTime: String(data.total.onTime), delayed: String(data.total.delayed),
     onTimePercent: percent(data.total.onTimePercent), delayedPercent: percent(data.total.delayedPercent),
@@ -203,7 +211,7 @@ Then('the lead-time figures should match the server for that range and count at 
   expect(data.total.delayed).toBeGreaterThan(0);
 });
 Then('the lead-time figures should show no orders and no percentages', async function () {
-  await expect(ownPanel(this).locator('.lead-time-card strong').first()).toHaveText('0', { timeout: 15000 });
+  await expect(firstFigure(this)).toHaveText('0', { timeout: 15000 });
   expect(await ownFigures(this)).toEqual({ ready: '0', onTime: '0', delayed: '0', onTimePercent: '—', delayedPercent: '—' });
 });
 Then('the lead-time figures should match the server for all time', async function () { await matchServer(this); });
@@ -233,13 +241,15 @@ Then('every store should show no orders ready', async function () {
 });
 
 Then('the Overview should show the Lead-Time Performance for all stores', async function () {
-  const panel = this.page.locator('.lead-time-panel[aria-label="Lead-Time Performance"]');
+  const panel = this.page.locator('.lead-time-panel[aria-label="Store Manager Lead-Time Performance"]');
   await expect(panel).toBeVisible({ timeout: 20000 });
   const { data } = await stats(this, 'Production Manager');
-  await expect(panel.locator('.lead-time-card').nth(0).locator('strong')).toHaveText(String(data.total.ready), { timeout: 15000 });
-  await expect(panel.locator('.lead-time-card').nth(2).locator('strong')).toHaveText(String(data.total.delayed));
-  await expect(panel).toContainText('Orders Production marked Ready');
+  // The same per-store report the Owner and Admin read: a row for each store and an All stores row.
+  await expect(panel.locator('.lead-time-table tfoot td').nth(1)).toHaveText(String(data.total.ready), { timeout: 15000 });
+  await expect(panel.locator('.lead-time-table tfoot td').nth(3)).toHaveText(String(data.total.delayed));
   expect(data.stores.length).toBeGreaterThan(1);
+  await expect(panel.locator('.lead-time-table tbody tr')).toHaveCount(data.stores.length);
+  await expect(panel.locator('.lead-time-card')).toHaveCount(0);
 });
 Then("the Production Manager's lead-time figures should equal the Owner's", async function () {
   const mine = await stats(this, 'Production Manager');

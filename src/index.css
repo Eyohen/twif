@@ -11759,3 +11759,17 @@ button.stat.is-link:focus-visible { outline:2px solid #e7a62d; outline-offset:2p
 .approvals-confirm > div button.sa-btn.sa-primary:not(.approvals-bulk-approve):not(.approvals-bulk-reject):hover:not(:disabled) { background: #3a3128; border-color: #3a3128; }
 .approvals-confirm > div button.sa-btn.sa-danger:not(.approvals-bulk-approve):not(.approvals-bulk-reject) { background: #8a3520; border-color: #8a3520; color: #fff; }
 .approvals-confirm > div button.sa-btn.sa-danger:not(.approvals-bulk-approve):not(.approvals-bulk-reject):hover:not(:disabled) { background: #6f2a19; border-color: #6f2a19; }
+
+/* The score sits directly below the due date, beside the tailor it is for. */
+.tailor-assign-due-stack { display: grid; gap: 6px; align-content: start; }
+.tailor-assign-due-stack .tailor-assign-due { margin-bottom: 0; }
+.tailor-assign-score { display: grid; gap: 4px; max-width: 260px; }
+.tailor-assign-score > span { font-size: 11px; font-weight: 700; color: #8a7a6a; }
+.tailor-assign-score select { border: 1px solid #ddd5c8; border-radius: 8px; background: #fff; font: inherit; font-size: 12px; padding: 6px 9px; color: #1a1611; }
+
+/* The stock ledger on an item's page: each row kept whole, nothing broken mid-word. */
+.stock-ledger { width: 100%; border-collapse: collapse; font-size: 12px; }
+.stock-ledger th { text-align: left; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: #8a7a6a; padding: 6px 10px; white-space: nowrap; }
+.stock-ledger td { padding: 9px 10px; border-top: 1px solid #eee5da; vertical-align: top; overflow-wrap: normal; word-break: normal; }
+.stock-ledger td:nth-child(1), .stock-ledger td:nth-child(3), .stock-ledger td:nth-child(4) { white-space: nowrap; }
+.stock-ledger td:nth-child(5) { min-width: 220px; overflow-wrap: break-word; }

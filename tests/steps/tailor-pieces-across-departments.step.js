@@ -104,7 +104,9 @@ Given('that tailor has finished the work and Production has marked it Ready', as
   const ready = await pm.patch(`${API_URL}/oms/tracking/order-sheet/${token}`, { data: { status: 'Ready' } });
   expect(ready.ok(), JSON.stringify(await ready.json().catch(() => ({})))).toBe(true);
   await pm.dispose();
-  this.tpDepartments = [...new Set((await itemOf(this)).tailorAssignments.map((line) => line.department))];
+  const garment = await itemOf(this);
+  this.tpDepartments = [...new Set((garment.tailorAssignments || []).map((line) => line.department))];
+  if (!this.tpDepartments.length) this.tpDepartments = garment.departments;
 });
 const scoreIn = async (world, role, department, score) => {
   const client = await world.api(role);
@@ -113,14 +115,6 @@ const scoreIn = async (world, role, department, score) => {
   await client.dispose();
   return { status: response.status(), body };
 };
-When('the Production Manager scores that tailor 9 in the first department', async function () {
-  const r = await scoreIn(this, 'Production Manager', this.tpDepartments[0], 9);
-  expect(r.status, JSON.stringify(r.body)).toBe(200);
-});
-When('the Owner scores that tailor 4 in the second department', async function () {
-  const r = await scoreIn(this, 'Owner', this.tpDepartments[1], 4);
-  expect(r.status, JSON.stringify(r.body)).toBe(200);
-});
 Then('the tailor should be scored 9 in the first department only', async function () {
   const item = await itemOf(this);
   expect(item.departmentScores[this.tpDepartments[0]][this.tpTailor.name].score).toBe(9);
@@ -131,12 +125,55 @@ Then('the tailor should still need scoring in the second department', async func
   const item = await itemOf(this);
   expect(item.departmentScores?.[this.tpDepartments[1]]?.[this.tpTailor.name]).toBeUndefined();
 });
-Then("the tailor's scores should be 9 and 4, kept apart", async function () {
-  const item = await itemOf(this);
-  expect(item.departmentScores[this.tpDepartments[0]][this.tpTailor.name].score).toBe(9);
-  expect(item.departmentScores[this.tpDepartments[1]][this.tpTailor.name].score).toBe(4);
-});
 Then('scoring that tailor for a department they do not work in should be refused', async function () {
   const r = await scoreIn(this, 'Production Manager', 'no-such-department', 5);
   expect(r.status).toBe(400);
+});
+
+Given('the assignment is saved the older way, naming only the tailor', async function () {
+  const owner = await this.api('Owner');
+  const saved = await owner.patch(`${API_URL}/oms/jobs/${this.tpInvoice}/assignments`, { data: { items: [{ index: 0, tailors: [this.tpTailor.name] }] } });
+  expect(saved.ok(), JSON.stringify(await saved.json().catch(() => ({})))).toBe(true);
+  await owner.dispose();
+  const item = await itemOf(this);
+  expect(item.tailorAssignments, 'older form has no shares').toBeUndefined();
+});
+When(/^the Production Manager scores that tailor (\d+) in the first department$/, async function (n) {
+  const r = await scoreIn(this, 'Production Manager', this.tpDepartments[0], Number(n));
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+});
+When(/^the Owner scores that tailor (\d+) in the second department$/, async function (n) {
+  const r = await scoreIn(this, 'Owner', this.tpDepartments[1], Number(n));
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+});
+Then(/^the tailor's scores should be (\d+) and (\d+), kept apart$/, async function (a, b) {
+  const item = await itemOf(this);
+  expect(item.departmentScores[this.tpDepartments[0]][this.tpTailor.name].score).toBe(Number(a));
+  expect(item.departmentScores[this.tpDepartments[1]][this.tpTailor.name].score).toBe(Number(b));
+});
+
+When(/^the (Production Manager|Owner) opens that order's job sheet$/, async function (role) {
+  await this.signInAs(role);
+  await this.page.goto(this.rolePath('Production'));
+  await this.page.getByPlaceholder(/search/i).first().fill(this.tpInvoice);
+  const row = this.page.locator('tbody tr', { hasText: this.tpInvoice }).first();
+  await expect(row).toBeVisible({ timeout: 30000 });
+  await row.getByRole('button', { name: /view/i }).click();
+  await expect(this.page.locator('.tailor-assign-row').first()).toBeVisible({ timeout: 20000 });
+});
+Then("each department's tailor row should have its own score field under the due date", async function () {
+  const rows = this.page.locator('.tailor-assign-row');
+  expect(await rows.count()).toBe(2);
+  for (let i = 0; i < 2; i++) {
+    const stack = rows.nth(i).locator('.tailor-assign-due-stack');
+    const due = await stack.locator('.tailor-assign-due').boundingBox();
+    const score = await stack.locator('.tailor-assign-score').boundingBox();
+    expect(score.y, `row ${i + 1}: score below the due date`).toBeGreaterThan(due.y + due.height - 1);
+  }
+  await expect(this.page.locator('.tailor-assign-scores select')).toHaveCount(0);
+});
+Then("the first department's field should read 7 and the second should say not scored", async function () {
+  const rows = this.page.locator('.tailor-assign-row');
+  await expect(rows.nth(0).locator('.tailor-assign-score select')).toHaveValue('7');
+  await expect(rows.nth(1).locator('.tailor-assign-score > span')).toContainText('not scored');
 });

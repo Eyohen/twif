@@ -33,7 +33,7 @@ const measure = (jobs, tailorName, tailorDepartments = []) => {
   // Finished is the orders whose status is Ready, and still in hand is the rest of
   // the list, so the figures always agree with the statuses shown beneath them.
   const finished = mine.filter((job) => READY.includes(job.status));
-  const scores = finished.flatMap((job) => scoresForTailor(job, tailorName));
+  const scores = finished.flatMap((job) => scoresForTailor(job, tailorName, tailorDepartments));
   // Finished and in hand are counted in garment pieces, like the weekly target.
   const pieces = (list) => list.reduce((sum, job) => sum + tailorPiecesOnJob(job, tailorName, tailorDepartments), 0);
   // Against the date Production gave this tailor for their own department.
@@ -198,7 +198,7 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
               </thead>
               <tbody>
                 {mine.length ? mine.map((job) => {
-                  const scores = scoresForTailor(job, openTailor.displayName);
+                  const scores = scoresForTailor(job, openTailor.displayName, departmentsOf(openTailor));
                   const dueDate = tailorDueDateOf(job, openTailor.displayName, departmentsOf(openTailor));
                   // Only for work marked Ready: when this tailor marked it, against the date they were given.
                   const timing = READY.includes(job.status)
@@ -273,7 +273,7 @@ export default function TailorReportsPage({ mode = 'list', productionJobs = [] }
         Object.entries(byDepartment).map(([department, group]) => {
           const finished = group.reduce((sum, row) => sum + row.now.finished, 0);
           const before = group.reduce((sum, row) => sum + row.before.finished, 0);
-          const scored = group.flatMap(({ person }) => jobsInWindow.flatMap((job) => scoresForTailor(job, person.displayName)));
+          const scored = group.flatMap(({ person }) => jobsInWindow.flatMap((job) => scoresForTailor(job, person.displayName, departmentsOf(person))));
           return (
             <div className="os-card" key={department}>
               <div className="os-card-head">

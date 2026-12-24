@@ -36,3 +36,24 @@ Feature: A tailor given a garment in two departments is credited with the pieces
     When the Owner scores that tailor 4 in the second department
     Then the tailor's scores should be 9 and 4, kept apart
     And scoring that tailor for a department they do not work in should be refused
+
+  Scenario: An older order that only names its tailor is scored per department too
+    Given an order of 3 pieces in two departments, all given to one tailor in both
+    And the assignment is saved the older way, naming only the tailor
+    And that tailor has finished the work and Production has marked it Ready
+    When the Production Manager scores that tailor 8 in the first department
+    And the Owner scores that tailor 3 in the second department
+    Then the tailor's scores should be 8 and 3, kept apart
+
+  Scenario Outline: The score field sits beside each department's tailor, under the due date
+    Given an order of 3 pieces in two departments, all given to one tailor in both
+    And that tailor has finished the work and Production has marked it Ready
+    When the Production Manager scores that tailor 7 in the first department
+    And the <role> opens that order's job sheet
+    Then each department's tailor row should have its own score field under the due date
+    And the first department's field should read 7 and the second should say not scored
+
+    Examples:
+      | role               |
+      | Production Manager |
+      | Owner              |

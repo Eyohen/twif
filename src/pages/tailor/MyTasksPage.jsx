@@ -203,7 +203,10 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
   const dueDateOf = (order) => tailorDueDateOf(order, tailorName, tailorDepartments);
   const inPeriod = range
     ? allAssigned.filter((order) => {
-      const at = taskDate(dueDateOf(order)) || taskDate(order.updatedAt);
+      // Finished work belongs to the day it was finished, as it does on My Log, so the
+      // two pages count the same tasks for the same dates.
+      const finished = getStatus(order) === 'ready' ? taskDate(tailorFinishedAt(order, tailorName, tailorDepartments)) : null;
+      const at = finished || taskDate(dueDateOf(order)) || taskDate(order.updatedAt);
       return at && at >= range.start && at <= range.end;
     })
     : allAssigned;
@@ -211,6 +214,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
   // The figures count garment pieces, the same as the weekly target.
   const piecesIn = (status) => inPeriod.filter((order) => getStatus(order) === status)
     .reduce((sum, order) => sum + tailorPiecesOnJob(order, tailorName, tailorDepartments), 0);
+  const tasksIn = (status) => inPeriod.filter((order) => getStatus(order) === status).length;
   const inQueue = piecesIn('in_queue');
   const inProgress = piecesIn('in_progress');
   const ready = piecesIn('ready');
@@ -272,10 +276,10 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
       {/* KPI Row */}
       <div className="os-kpi-row os-kpi-row-3" style={{ gap: 12 }}>
         {[
-          { label: 'In Queue', value: inQueue, bg: '#fffbf0', color: '#7a6030', icon: Clock },
-          { label: 'In Progress', value: inProgress, bg: '#eff6ff', color: '#1d4ed8', icon: ArrowRight },
-          { label: 'Completed', value: ready, bg: '#f0faf4', color: '#2a7d4f', icon: CheckCircle },
-        ].map(({ label, value, bg, color, icon: Icon }) => (
+          { label: 'In Queue', value: inQueue, tasks: tasksIn('in_queue'), bg: '#fffbf0', color: '#7a6030', icon: Clock },
+          { label: 'In Progress', value: inProgress, tasks: tasksIn('in_progress'), bg: '#eff6ff', color: '#1d4ed8', icon: ArrowRight },
+          { label: 'Completed', value: ready, tasks: tasksIn('ready'), bg: '#f0faf4', color: '#2a7d4f', icon: CheckCircle },
+        ].map(({ label, value, tasks, bg, color, icon: Icon }) => (
           <div key={label} style={{
             background: bg, borderRadius: 12, padding: '14px 18px',
             border: '1px solid #eee5da', display: 'flex', alignItems: 'center', gap: 12,
@@ -284,6 +288,8 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
             <div>
               <strong style={{ display: 'block', fontSize: 22, fontWeight: 700, color: '#1a1611', lineHeight: 1.1 }}>{value}</strong>
               <small style={{ fontSize: 12, color: '#8a7a6a' }}>{label}</small>
+              {/* Counted in garment pieces, so say how many tasks they are on the list below. */}
+              <small data-testid="kpi-tasks" style={{ display: 'block', fontSize: 11, color: '#8a7a6a' }}>pieces · {tasks} task{tasks === 1 ? '' : 's'}</small>
             </div>
           </div>
         ))}
@@ -312,7 +318,7 @@ export default function MyTasksPage({ compact = false, currentRole, productionJo
           // score appear, once someone has given one.
           const finishedAt = tailorFinishedAt(order, tailorName, tailorDepartments);
           const orderReady = ['Ready', 'Ready for Collection'].includes(order.status);
-          const myScores = scoresForTailor(order, tailorName);
+          const myScores = scoresForTailor(order, tailorName, tailorDepartments);
           const performance = {
             timing: finishedAt && scopedDueDate ? {
               late: tailorTiming(finishedAt, scopedDueDate) === 'Delayed',

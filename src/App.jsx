@@ -40,7 +40,7 @@ import {
   dateInputValue, customerStatus, paymentStatusLabels, invoiceApprovalStatus, invoiceDisplayApproval, invoiceReviewLabel,
   isInvoiceApproved, canShowJobInProduction, productionBlockReason, productionJobFromInvoice,
   mergeJobsByInvoice, classNames, isAwaitingPayment, isFullyPaid, paidPercent, DEFAULT_RELEASE_PERCENT,
-  worksOnJob, jobTailors, jobPieceTotal, scoreDepartmentsOf, tailorPiecesOnJob, averageScore, byRecentUpdate, wasStopped,
+  worksOnJob, jobTailors, jobPieceTotal, scoreDepartmentsOf, departmentScoreOf, tailorPiecesOnJob, averageScore, byRecentUpdate, wasStopped,
   invoiceDocumentPayload, PERIOD_OPTIONS, filterByPeriod, periodTrend, isEliteCustomer,
   periodWindow, previousWindow, withinWindow, changeAgainst, changeLabel, LOG_PERIODS, paymentsRecordedIn, lineDiscountAmount, fabricEntryLabel, fabricRequirementOf,
   amountReceived, invoicePayable, formatMoment, CUSTOMER_TRACKING_STEPS,
@@ -904,7 +904,7 @@ function OwnerOverview({ role = 'owner', sentInvoices = [], productionJobs = [],
           </table>
         </section>
         <section className="owner-panel owner-table-panel"><header><span>Inventory Alerts</span><button onClick={() => onNavigate?.('Inventory')}>View full inventory →</button></header><table><thead><tr><th>Item</th><th>SKU</th><th>Category</th><th>Stock</th><th>Status</th><th>Location</th></tr></thead><tbody>{lowStock.slice(0, 5).map((item) => <tr key={item.id} style={{ cursor: 'pointer' }} onClick={() => onNavigate?.('Inventory')}><td>{item.name}</td><td>{item.sku || '—'}</td><td>{item.type}</td><td>{item.quantity} {item.unit}</td><td><Status>{toNumber(item.quantity) <= 0 ? 'Out of Stock' : 'Low Stock'}</Status></td><td>{item.store || 'Not assigned'}</td></tr>)}</tbody></table></section>
-        <section className="owner-panel owner-table-panel"><header><span>Staff Performance (This Week)</span><button onClick={() => onNavigate?.('Staff')}>View all staff →</button></header><table><thead><tr><th>Staff Member</th><th>Role</th><th>Jobs Completed</th><th>Rating</th></tr></thead><tbody>{tailorRows.map((person, index) => <tr key={person.id} style={{ cursor: 'pointer' }} onClick={() => onNavigate?.('Staff')}><td><i>{person.displayName?.slice(0, 1)}</i>{person.displayName}</td><td>Tailor</td><td>{productionJobs.filter((job) => worksOnJob(job, person.displayName) && job.status === 'Ready').length}</td><td>{(() => { const average = averageScore(productionJobs, person.displayName); return average === null ? <span style={{ color: '#8a7a6a' }}>Not scored</span> : `★ ${average.toFixed(1)} / 10`; })()}</td></tr>)}</tbody></table></section>
+        <section className="owner-panel owner-table-panel"><header><span>Staff Performance (This Week)</span><button onClick={() => onNavigate?.('Staff')}>View all staff →</button></header><table><thead><tr><th>Staff Member</th><th>Role</th><th>Jobs Completed</th><th>Rating</th></tr></thead><tbody>{tailorRows.map((person, index) => <tr key={person.id} style={{ cursor: 'pointer' }} onClick={() => onNavigate?.('Staff')}><td><i>{person.displayName?.slice(0, 1)}</i>{person.displayName}</td><td>Tailor</td><td>{productionJobs.filter((job) => worksOnJob(job, person.displayName) && job.status === 'Ready').length}</td><td>{(() => { const average = averageScore(productionJobs, person.displayName, tailorDepartmentsOf(person)); return average === null ? <span style={{ color: '#8a7a6a' }}>Not scored</span> : `★ ${average.toFixed(1)} / 10`; })()}</td></tr>)}</tbody></table></section>
       </section>
     </div>
   );
@@ -1515,7 +1515,7 @@ function ProductionOverview({ productionJobs = [], onNavigate }) {
       </section>
 
       {/* How well Production keeps the delivery dates: orders marked Ready on or before the date are On Time, after it Delayed. */}
-      <LeadTimePerformance mode="own" audience="production" />
+      <LeadTimePerformance mode="stores" ownFilter />
 
       <section className="production-overview-grid">
         <PriorityProductionQueue
@@ -6181,6 +6181,7 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
                           />
                         </label>
                       ) : null}
+                      <div className="tailor-assign-due-stack">
                       <label className="tailor-assign-due">
                         <span>Due date</span>
                         <input
@@ -6190,6 +6191,20 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
                           aria-label={`Due date for tailor ${position + 1} on ${departmentName}`}
                         />
                       </label>
+                      {row.tailor && ready && (item.tailors || []).includes(row.tailor) ? (() => {
+                        const mark = departmentScoreOf(item, row.tailor, departmentKey, tailorDepartmentsOf(tailors.find((person) => person.displayName === row.tailor) || {}));
+                        return (
+                          <label className="tailor-assign-score">
+                            <span>Score{mark ? '' : ' · not scored'}</span>
+                            <select value={mark?.score ?? ''} disabled={saving} aria-label={`Score ${row.tailor} for ${departmentName}`}
+                              onChange={(event) => score(index, row.tailor, event.target.value, departmentKey)}>
+                              <option value="" disabled>Score…</option>
+                              {Array.from({ length: 11 }, (_, point) => <option key={point} value={point}>{point} / 10</option>)}
+                            </select>
+                          </label>
+                        );
+                      })() : null}
+                      </div>
                       <button type="button" className="tailor-assign-remove" disabled={locked} onClick={() => removeRow(index, departmentKey, position)} aria-label={`Remove tailor ${position + 1} from ${departmentName}`}>Remove</button>
                     </div>
                   ))}
@@ -6230,47 +6245,14 @@ function TailorAssignmentPanel({ job, itemIndex, tailors, tailorsStatus = 'ready
             </div>
           ) : null}
 
-          {/* Scoring only makes sense once there is finished work to judge, so
-              until then the section says so rather than not being there. */}
-          {(item.tailors || []).length ? (
+          {/* Each tailor is scored beside their own allocation, in the department row above.
+              Until the job is ready there is nothing to judge, so this says so. */}
+          {(item.tailors || []).length && !ready ? (
             <div className="tailor-assign-scores">
               <strong className="tailor-assign-scores-title">Score tailors</strong>
-              {ready ? (item.tailors || []).map((name) => {
-                const scoredIn = scoreDepartmentsOf(item, name);
-                if (scoredIn.length) {
-                  return scoredIn.map((departmentKey) => {
-                    const mark = item.departmentScores?.[departmentKey]?.[name];
-                    const departmentLabel = departments.find((entry) => entry.key === departmentKey)?.name || departmentKey;
-                    return (
-                      <label key={`${name}-${departmentKey}`}>
-                        <span>{name} · {departmentLabel}{mark ? '' : ' · not scored'}</span>
-                        <select value={mark?.score ?? ''} disabled={saving} aria-label={`Score ${name} for ${departmentLabel}`}
-                          onChange={(event) => score(index, name, event.target.value, departmentKey)}>
-                          <option value="" disabled>Score…</option>
-                          {Array.from({ length: 11 }, (_, point) => <option key={point} value={point}>{point} / 10</option>)}
-                        </select>
-                      </label>
-                    );
-                  });
-                }
-                return (
-                <label key={name}>
-                  <span>{name}{item.scores?.[name] ? '' : ' · not scored'}</span>
-                  <select
-                    value={item.scores?.[name]?.score ?? ''}
-                    disabled={saving}
-                    onChange={(event) => score(index, name, event.target.value)}
-                  >
-                    <option value="" disabled>Score…</option>
-                    {Array.from({ length: 11 }, (_, mark) => <option key={mark} value={mark}>{mark} / 10</option>)}
-                  </select>
-                </label>
-                );
-              }) : (
-                <p className="tailor-assign-note">
-                  Opens once this job is marked ready — it is {String(job.status || 'not started').toLowerCase()}.
-                </p>
-              )}
+              <p className="tailor-assign-note">
+                Opens beside each tailor once this job is marked ready — it is {String(job.status || 'not started').toLowerCase()}.
+              </p>
             </div>
           ) : null}
         </div>
@@ -6453,7 +6435,7 @@ const unscoredCount = (job) => (job.items || []).reduce((total, item) => (
   total + (item.tailors || []).reduce((count, name) => {
     const units = scoreDepartmentsOf(item, name);
     return count + (units.length
-      ? units.filter((department) => item.departmentScores?.[department]?.[name]?.score === undefined).length
+      ? units.filter((department) => departmentScoreOf(item, name, department)?.score === undefined).length
       : (item.scores?.[name]?.score === undefined ? 1 : 0));
   }, 0)
 ), 0);
@@ -10617,7 +10599,7 @@ function App() {
     let invoices = null;
     let productionList = null;
     let profiles = [];
-    const watchesProduction = ['owner', 'admin', 'production_manager', 'inventory_manager'].includes(role);
+    const watchesProduction = ['owner', 'admin', 'production_manager', 'inventory_manager', 'tailor'].includes(role);
     const draw = () => {
       // For the production roles the jobs come from the complete production list;
       // until it arrives (or if it cannot be had) the ordinary list stands in.

@@ -64,10 +64,12 @@ function CustomerRecordsPanel() {
   const [notice, setNotice] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [page, setPage] = useState(1);
+  // A merge waits for the Owner's or Admin's confirmation: { keep, others }.
+  const [merging, setMerging] = useState(null);
 
   const load = () => api.get('/oms/customers/duplicates')
     .then((response) => {
-      setReport(response.data?.data || { duplicates: [], missingEmail: [] });
+      setReport(response.data?.data || { duplicates: [], phoneDuplicates: [], missingEmail: [] });
       setPage(1);
     })
     .catch(() => setNotice({ tone: 'error', text: 'The customer records could not be checked.' }));
@@ -88,10 +90,27 @@ function CustomerRecordsPanel() {
     }
   };
 
+  const confirmMerge = async () => {
+    const { keep, others } = merging;
+    setBusyId(keep.id);
+    setNotice(null);
+    try {
+      for (const other of others) await api.post('/oms/customers/merge', { keepId: keep.id, mergeId: other.id });
+      setMerging(null);
+      await load();
+      setNotice({ tone: 'success', text: `${others.map((other) => other.fullName).join(' and ')} merged into ${keep.fullName}. Their orders, invoices and details are now on one profile.` });
+    } catch (error) {
+      setMerging(null);
+      setNotice({ tone: 'error', text: error.response?.data?.message || 'That merge could not be done.' });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   if (!report) return null;
 
-  const { duplicates = [], missingEmail = [] } = report;
-  const clean = !duplicates.length && !missingEmail.length;
+  const { duplicates = [], phoneDuplicates = [], missingEmail = [] } = report;
+  const clean = !duplicates.length && !missingEmail.length && !phoneDuplicates.length;
   const records = [
     ...duplicates.flatMap((group) => group.customers.map((customer) => ({ customer, email: group.email, duplicateCount: group.customers.length, kind: 'duplicate' }))),
     ...missingEmail.map((customer) => ({ customer, email: null, duplicateCount: 0, kind: 'missing' })),
@@ -106,7 +125,7 @@ function CustomerRecordsPanel() {
         <Users size={16} strokeWidth={1.6} style={{ color: '#c97b08' }} />
         <div>
           <strong>Customer records</strong>
-          <p>Records that share an email address, or have none</p>
+          <p>Records that share an email address or a phone number, or have no email</p>
         </div>
       </div>
       <div className="os-card-body dup-panel">
@@ -118,7 +137,37 @@ function CustomerRecordsPanel() {
         ) : null}
 
         {clean ? (
-          <p className="dup-clean"><CheckCircle size={15} strokeWidth={1.8} /> Every customer has an email address of their own.</p>
+          <p className="dup-clean"><CheckCircle size={15} strokeWidth={1.8} /> Every customer has an email address and a phone number of their own.</p>
+        ) : null}
+
+        {phoneDuplicates.map((group) => (
+          <div className="dup-group phone-dup-group" key={group.phone} data-testid="phone-duplicate-group">
+            <h4>Same phone number <span>{group.customers.length} records</span></h4>
+            <p className="dup-hint">These profiles hold the same number, written differently. If they are the same person, keep one: the other's invoices, orders and details move onto it and it is archived.</p>
+            {group.customers.map((customer) => (
+              <div className="dup-row" key={customer.id}>
+                <div>
+                  <strong>{customer.fullName}</strong>
+                  <span>{customer.phone}{customer.email ? ` · ${customer.email}` : ''}{customer.shopifyLinked ? ' · Shopify' : ''}</span>
+                  <small>{customer.hasMeasurements ? 'Has measurements' : 'No measurements'}</small>
+                </div>
+                <button type="button" onClick={() => setMerging({ keep: customer, others: group.customers.filter((other) => other.id !== customer.id) })} disabled={busyId === customer.id}>
+                  Keep this one and merge
+                </button>
+              </div>
+            ))}
+          </div>
+        ))}
+
+        {merging ? (
+          <ConfirmDialog
+            title="Merge these customer profiles?"
+            text={`${merging.others.map((other) => `${other.fullName} (${other.phone})`).join(' and ')} will be merged into ${merging.keep.fullName} (${merging.keep.phone}). Their invoices, orders, store credit and measurements move to ${merging.keep.fullName}, and the other profile is archived.`}
+            confirmLabel="Merge"
+            busy={busyId === merging.keep.id}
+            onConfirm={confirmMerge}
+            onCancel={() => setMerging(null)}
+          />
         ) : null}
 
         {visibleRecords.map(({ customer, email, duplicateCount, kind }, index) => {
