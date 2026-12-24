@@ -1925,7 +1925,7 @@ function OrdersView({ sentInvoices }) {
 // lines a customer was billed at all. The server recomputes the total from
 // what is submitted here, so an edited invoice cannot disagree with the sum
 // of its own items, and refuses to be cut below what has already been paid.
-function EditInvoicePage({ invoice, onClose, onSaved }) {
+function EditInvoicePage({ invoice, onClose, onSaved, canCorrectPayment = false }) {
   const flaggedForClarification = invoiceApprovalStatus(invoice) === 'Flagged';
   const [items, setItems] = useState(() => (invoice.items?.length ? invoice.items : [{}]).map((item, index) => {
     const quantity = toNumber(item.quantity) || 1;
@@ -1967,6 +1967,31 @@ function EditInvoicePage({ invoice, onClose, onSaved }) {
   // Which payment status the person editing wants this invoice to end up at.
   // It only steers the payment form below: the status itself still follows the
   // money recorded, so it cannot disagree with the books.
+  // Correcting a payment recorded in error (Owner and Admin only).
+  const [fixStatus, setFixStatus] = useState('unpaid');
+  const [fixAmount, setFixAmount] = useState('');
+  const [fixReason, setFixReason] = useState('');
+  const [fixing, setFixing] = useState(false);
+  const [fixMessage, setFixMessage] = useState({ text: '', error: false });
+  const submitCorrection = async () => {
+    setFixing(true);
+    setFixMessage({ text: '', error: false });
+    try {
+      const response = await api.patch(`/oms/invoices/${encodeURIComponent(invoice.invoiceNumber)}/payment-correction`, {
+        paymentStatus: fixStatus,
+        ...(fixStatus === 'partial_paid' ? { amountPaid: Number(fixAmount) } : {}),
+        reason: fixReason,
+      });
+      const updated = response.data?.data?.invoice;
+      if (updated) { setInvoiceState(updated); onSaved?.(updated); }
+      setFixReason('');
+      setFixMessage({ text: 'Payment record corrected and logged.', error: false });
+    } catch (caught) {
+      setFixMessage({ text: caught?.response?.data?.message || 'The correction could not be saved.', error: true });
+    } finally {
+      setFixing(false);
+    }
+  };
   const [payChoice, setPayChoice] = useState(() => (isFullyPaid(invoice) ? 'fully_paid' : isAwaitingPayment(invoice) ? 'unpaid' : 'partial_paid'));
   // Recording a payment here updates this invoice's paid amount and evidence
   // immediately, without closing the modal — a store manager topping up a
@@ -2437,6 +2462,47 @@ function EditInvoicePage({ invoice, onClose, onSaved }) {
           </div>
         </div>
 
+        {canCorrectPayment ? (
+          <div className="os-card" style={{ marginTop: 4 }} data-testid="payment-correction">
+            <div className="os-card-head">
+              <CreditCard size={16} style={{ color: '#8a3520' }} />
+              <div>
+                <strong>Correct the payment record</strong>
+                <p>Use this when a payment was recorded wrongly. Currently <Status>{invoiceState.paymentStatus}</Status> · {money.format(alreadyPaid)} recorded. Earlier payments stay in the history.</p>
+              </div>
+            </div>
+            <div className="os-card-body">
+              <label className="os-field" style={{ marginBottom: 12 }}>
+                <span>It should read</span>
+                <select value={fixStatus} onChange={(event) => setFixStatus(event.target.value)} aria-label="Corrected payment status">
+                  <option value="unpaid">Unpaid</option>
+                  <option value="partial_paid">Partially Paid</option>
+                  <option value="fully_paid">Fully Paid</option>
+                </select>
+              </label>
+              {fixStatus === 'partial_paid' ? (
+                <label className="os-field" style={{ marginBottom: 12 }}>
+                  <span>Amount actually received (₦)</span>
+                  <input type="number" min="0" step="0.01" value={fixAmount} onChange={(event) => setFixAmount(event.target.value)} aria-label="Amount actually received" />
+                </label>
+              ) : null}
+              <label className="os-field" style={{ marginBottom: 12 }}>
+                <span>Reason (kept in the audit trail)</span>
+                <textarea rows={2} value={fixReason} onChange={(event) => setFixReason(event.target.value)} aria-label="Reason for the correction" />
+              </label>
+              {fixMessage.text ? <p role="status" style={{ margin: '0 0 8px', fontSize: 13, color: fixMessage.error ? '#8a3520' : '#2a7d4f', fontWeight: 600 }}>{fixMessage.text}</p> : null}
+              <button type="button" disabled={fixing || fixReason.trim().length < 5} onClick={submitCorrection} style={{ padding: '9px 16px', border: 'none', borderRadius: 8, background: fixing || fixReason.trim().length < 5 ? '#b9aea0' : '#1a1611', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{fixing ? 'Saving…' : 'Correct payment status'}</button>
+              {(invoiceState.paymentCorrections || []).length ? (
+                <ul style={{ margin: '12px 0 0', paddingLeft: 18, fontSize: 12, color: '#5a4e42' }} data-testid="payment-corrections-log">
+                  {invoiceState.paymentCorrections.map((entry) => (
+                    <li key={entry.id}>{new Date(entry.at).toLocaleString('en-GB')} · {entry.by} · {entry.previousStatus} → {entry.newStatus} ({money.format(entry.previousPaid)} → {money.format(entry.newPaid)}) · {entry.reason}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
         {error ? <p className="edit-invoice-error">{error}</p> : null}
         {previewError ? <p className="edit-invoice-error">{previewError}</p> : null}
 
@@ -2810,6 +2876,7 @@ function StoreInvoicesView({ sentInvoices: allInvoices = [], currentRole, onInvo
     return (
       <EditInvoicePage
         invoice={editingInvoice}
+        canCorrectPayment={['owner', 'admin'].includes(currentRole?.id)}
         onClose={() => setEditingInvoice(null)}
         onSaved={(updated) => {
           if (updated) onInvoiceChanged?.(updated);
@@ -10220,6 +10287,25 @@ function CustomerTrackingPage({ token, productionJobs = [], sentInvoices = [] })
 function CustomerPortalPage({ token, sentInvoices = [] }) {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  // The menu item for the part of the page the customer chose, kept in step with the
+  // address (#order-history and so on) so a link or the back button lands on it too.
+  const [section, setSection] = useState(() => (window.location.hash || '#portal-top').slice(1));
+  useEffect(() => {
+    const follow = () => setSection((window.location.hash || '#portal-top').slice(1));
+    window.addEventListener('hashchange', follow);
+    return () => window.removeEventListener('hashchange', follow);
+  }, []);
+  // Scroll the chosen section into view even when the browser would not move (it is
+  // already on screen), and flash it so the customer can see which one it is.
+  useEffect(() => {
+    if (loading || !section || section === 'portal-top') return undefined;
+    const target = document.getElementById(section);
+    if (!target) return undefined;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.add('portal-section-flash');
+    const timer = setTimeout(() => target.classList.remove('portal-section-flash'), 1800);
+    return () => { clearTimeout(timer); target.classList.remove('portal-section-flash'); };
+  }, [section, loading]);
 
   useEffect(() => {
     let cancelled = false;
@@ -10264,7 +10350,9 @@ function CustomerPortalPage({ token, sentInvoices = [] }) {
     );
   }
 
-  const currentOrder = profile.invoices?.[0] || null;
+  // The order the customer came from (their tracking link) is the one shown as current; the
+  // newest is only the fallback, e.g. when the profile is opened without an order.
+  const currentOrder = (profile.invoices || []).find((invoice) => invoice.invoiceNumber === profile.viewedInvoiceNumber) || profile.invoices?.[0] || null;
   const measurements = profile.measurements || {};
   const details = profile.customerDetails || {};
   const savedStyles = (profile.invoices || []).flatMap((invoice) => invoice.styleImages || []).slice(0, 3);
@@ -10274,12 +10362,12 @@ function CustomerPortalPage({ token, sentInvoices = [] }) {
       <aside className="client-portal-nav"><div className="brand-lockup tracking-brand"><img className="mark" src="/logo.jpeg" alt="twif" /><div><strong>twif</strong><span>The Way It Fits</span></div></div>{/* Nine links pointed at anchors that did not exist, so only the first
               one did anything. These are the sections the page actually has,
               and each now scrolls to it. */}
-          <nav>{[['⌂','Dashboard','portal-top'],['▣','Order History','order-history'],['♙','Contact Details','contact-details'],['♧','Membership','membership'],['♡','Saved Styles','saved-styles']].map(([icon,label,anchor],index)=><a className={index===0?'active':''} href={`#${anchor}`} key={label}><i>{icon}</i>{label}</a>)}</nav><section><strong>Need help?</strong><small>Chat with us on WhatsApp</small><a href="https://wa.me/2347056336710">◉ &nbsp; Chat Now</a></section><a className="portal-logout" href={`/c/${encodeURIComponent(token)}`}>← &nbsp; Back to tracking</a></aside>
+          <nav>{[['⌂','Dashboard','portal-top'],['▣','Order History','order-history'],['♙','Contact Details','contact-details'],['♧','Membership','membership'],['♡','Saved Styles','saved-styles']].map(([icon,label,anchor])=><a className={section===anchor?'active':''} aria-current={section===anchor?'page':undefined} href={`#${anchor}`} onClick={()=>{ if (window.location.hash === `#${anchor}`) setSection(anchor); }} key={label}><i>{icon}</i>{label}</a>)}</nav><section><strong>Need help?</strong><small>Chat with us on WhatsApp</small><a href="https://wa.me/2347056336710">◉ &nbsp; Chat Now</a></section><a className="portal-logout" href={`/c/${encodeURIComponent(token)}`}>← &nbsp; Back to tracking</a></aside>
       <section className="client-portal-workspace" id="portal-top"><header><div><span>Client Portal</span><strong>{profile.name}</strong></div><a className="client-portal-back" href={`/c/${encodeURIComponent(token)}`}>← &nbsp;Back to tracking</a></header><div className="client-portal-welcome"><p>Welcome back,</p><h1>{profile.name}</h1><span>⌕ &nbsp; {profile.phone || 'Phone not added'} &nbsp;&nbsp;·&nbsp;&nbsp; ✉ &nbsp; {profile.email}</span></div>
         <div className="client-portal-dashboard">
           <main>
             <article className="client-current-order"><header><div><h2>Your Current Order</h2><strong>{currentOrder?.items?.map((item)=>item.description).join(', ') || 'No active order'}</strong><p>Order No. {currentOrder?.invoiceNumber || '—'} &nbsp; • &nbsp; {(() => { const qty = currentOrder?.items?.reduce((sum,item)=>sum+toNumber(item.quantity),0)||0; return <>{qty} {qty === 1 ? 'piece' : 'pieces'}</>; })()} &nbsp; • &nbsp; {currentOrder?.store || '—'} Store</p></div><Status>{currentOrder?.orderStatus || 'No order'}</Status></header><div className="client-portal-steps">{CUSTOMER_TRACKING_STEPS.map((step,index)=>{const current=Math.max(0,CUSTOMER_TRACKING_STEPS.indexOf(customerStatus(currentOrder?.orderStatus)));const isFinal=current===CUSTOMER_TRACKING_STEPS.length-1;const done=index<current||(isFinal&&index===current);return <div className={classNames('tracking-step',index===current&&!done&&'active',done&&'done')} key={step}><span>{done?'✓':index+1}</span><strong>{step}</strong></div>;})}</div><dl><div><dt>Delivery Date</dt><dd>{currentOrder?.deliveryDate ? new Date(`${String(currentOrder.deliveryDate).slice(0,10)}T00:00:00`).toLocaleDateString('en-GB') : 'To be confirmed'}</dd></div><div><dt>Tailor</dt><dd>{currentOrder?.tailor || 'To be assigned'}</dd></div><div><dt>Fabric</dt><dd>{currentOrder?.fabric || 'To be confirmed'}</dd></div><div><dt>Style Images</dt><dd>{currentOrder?.styleImages?.length || 0} uploaded</dd></div></dl><a href="#order-history">View Order Details &nbsp;›</a></article>
-            <section className="client-portal-triple" id="order-history"><article><header><h2>Order History</h2></header>{profile.invoices.slice(0,4).map((invoice)=><div className="client-list-row" key={invoice.invoiceNumber}><span><small>{invoice.invoiceNumber}</small><strong>{invoice.items.map((item)=>item.description).join(', ')}</strong><small>{(() => { const qty = invoice.items.reduce((sum,item)=>sum+toNumber(item.quantity),0); return <>{qty} {qty === 1 ? 'piece' : 'pieces'}</>; })()} &nbsp; • &nbsp; {invoice.store} Store</small></span><Status>{invoice.orderStatus}</Status></div>)}</article><article><header><h2>Invoices</h2></header>{profile.invoices.slice(0,4).map((invoice)=><div className="client-list-row" key={invoice.invoiceNumber}><span><small>{invoice.invoiceNumber}</small><strong>{money.format(invoice.total)}</strong><small>{invoice.paymentStatus}</small></span><time>{new Date(invoice.invoiceDate).toLocaleDateString('en-GB')}</time></div>)}</article><article><header><h2>Measurements</h2></header><div className="client-measure-card"><i>⌁</i><strong>Your measurements</strong><p>{Object.keys(measurements).filter((key)=>key!=='profile').length ? 'We have your latest measurements saved.' : 'Measurements have not been saved yet.'}</p></div></article></section>
+            <section className="client-portal-triple" id="order-history"><article><header><h2>Order History</h2></header><div className="client-history-scroll" data-testid="order-history-list">{profile.invoices.map((invoice)=><div className={classNames('client-list-row', invoice.invoiceNumber===currentOrder?.invoiceNumber && 'is-current')} key={invoice.invoiceNumber}><span><small>{invoice.invoiceNumber}{invoice.invoiceNumber===currentOrder?.invoiceNumber ? ' · shown above' : ''}</small><strong>{invoice.items.map((item)=>item.description).join(', ')}</strong><small>{(() => { const qty = invoice.items.reduce((sum,item)=>sum+toNumber(item.quantity),0); return <>{qty} {qty === 1 ? 'piece' : 'pieces'}</>; })()} &nbsp; • &nbsp; {invoice.store} Store</small></span><Status>{invoice.orderStatus}</Status></div>)}</div></article><article><header><h2>Invoices</h2></header>{profile.invoices.slice(0,4).map((invoice)=><div className="client-list-row" key={invoice.invoiceNumber}><span><small>{invoice.invoiceNumber}</small>{Number.isFinite(Number(invoice.total)) && invoice.total !== null && invoice.total !== undefined && invoice.total !== '' ? <><strong>{money.format(Number(invoice.total))}</strong><small>{invoice.paymentStatus}</small></> : <strong>{invoice.paymentStatus}</strong>}</span><time>{new Date(invoice.invoiceDate).toLocaleDateString('en-GB')}</time></div>)}</article><article><header><h2>Measurements</h2></header><div className="client-measure-card"><i>⌁</i><strong>Your measurements</strong><p>{Object.keys(measurements).filter((key)=>key!=='profile').length ? 'We have your latest measurements saved.' : 'Measurements have not been saved yet.'}</p></div></article></section>
             <section className="client-portal-bottom"><article id="contact-details"><header><h2>Contact Details</h2></header><p>⌕ &nbsp; {profile.phone || 'Not provided'}</p><p>✉ &nbsp; {profile.email}</p><p>⌖ &nbsp; {details.address || 'Address not provided'}</p></article><article id="saved-styles"><header><h2>Saved Styles</h2></header><div className="client-saved-styles">{savedStyles.length ? savedStyles.map((image,index)=><img src={image.url || image.dataUrl || image} alt={`Saved style ${index+1}`} key={image.url || image.dataUrl || index}/>) : <p>Your saved style references will appear here.</p>}</div></article><article><header><h2>Address Book</h2></header><p><strong>⌖ &nbsp; Home</strong><br/>{details.address || 'No saved address'}</p><p><strong>⌖ &nbsp; Preferred Store</strong><br/>{details.preferredStore || currentOrder?.store ? `${details.preferredStore || currentOrder.store} Store` : 'Not assigned'}</p></article></section>
           </main>
           <ClientMembership membership={profile.membership} />

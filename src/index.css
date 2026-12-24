@@ -11773,3 +11773,9 @@ button.stat.is-link:focus-visible { outline:2px solid #e7a62d; outline-offset:2p
 .stock-ledger td { padding: 9px 10px; border-top: 1px solid #eee5da; vertical-align: top; overflow-wrap: normal; word-break: normal; }
 .stock-ledger td:nth-child(1), .stock-ledger td:nth-child(3), .stock-ledger td:nth-child(4) { white-space: nowrap; }
 .stock-ledger td:nth-child(5) { min-width: 220px; overflow-wrap: break-word; }
+
+/* The section the customer picked in their profile menu, flashed so it is easy to find. */
+.portal-section-flash { outline:2px solid #e29a08;outline-offset:3px;border-radius:8px;transition:outline-color .3s }
+.client-portal-triple,.client-portal-bottom>article,.client-membership { scroll-margin-top:24px }
+.client-history-scroll { max-height:300px;overflow-y:auto }
+.client-list-row.is-current { background:#fff8ea;border-radius:6px;padding-left:6px }

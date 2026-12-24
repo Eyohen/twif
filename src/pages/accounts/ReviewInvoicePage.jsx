@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, CheckCircle, Flag, XCircle, User, FileText, CreditCard, Clock, AlertCircle } from 'lucide-react';
-import { money, reviewPayment, invoiceApprovalStatus, invoiceReviewLabel, paymentReviewLabel, amountReceived, invoicePayable, isFullyPaid, isAwaitingPayment, formatMoment, paidPercent, DEFAULT_RELEASE_PERCENT, productionApprovalException, discountHoldsApproval } from '../../utils/oms';
+import { money, roleName, reviewPayment, invoiceApprovalStatus, invoiceReviewLabel, paymentReviewLabel, amountReceived, invoicePayable, isFullyPaid, isAwaitingPayment, formatMoment, paidPercent, DEFAULT_RELEASE_PERCENT, productionApprovalException, discountHoldsApproval } from '../../utils/oms';
 import { Status } from '../../components/oms/Common';
 import InvoiceActionConfirmModal from '../../components/oms/InvoiceActionConfirmModal';
 import RecordPaymentForm from '../../components/oms/RecordPaymentForm';
@@ -289,7 +289,7 @@ export default function ReviewInvoicePage({ invoice, roleId, releasePercent = DE
                   ['Amount Received', <span style={{ fontWeight: 700, color: paid === null ? '#8a7a6a' : '#2a7d4f' }}>{asMoney(paid)}</span>],
                   ['Balance Due', <span style={{ fontWeight: 700, color: balance === null ? '#8a7a6a' : '#8a3520' }}>{asMoney(balance)}</span>],
                   ['Payment Method', invoice.paymentMethod || '—'],
-                  ['Submitted By', invoice.createdBy ? `${invoice.createdBy} (Store Manager)` : '—'],
+                  ['Submitted By', invoice.createdBy ? `${invoice.createdBy} (${roleName(invoice.createdByRole, 'Store Manager')})` : '—'],
                 ].map(([label, val]) => (
                   <div key={label}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: '#8a7a6a', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 3 }}>{label}</div>
@@ -462,7 +462,7 @@ export default function ReviewInvoicePage({ invoice, roleId, releasePercent = DE
             </header>
             <dl>
               <dt>Submitted By</dt>
-              <dd>{invoice.createdBy ? `${invoice.createdBy} (Store Mgr)` : '—'}</dd>
+              <dd>{invoice.createdBy ? `${invoice.createdBy} (${roleName(invoice.createdByRole, 'Store Manager')})` : '—'}</dd>
               <dt>Submitted On</dt>
               <dd>{submittedOn}</dd>
               <dt>Store</dt>
@@ -486,7 +486,7 @@ export default function ReviewInvoicePage({ invoice, roleId, releasePercent = DE
             </div>
             <div className="os-card-body" style={{ gap: 0, padding: '14px' }}>
               {(() => { const activityEntries = [
-                [submittedOn, 'Invoice submitted', invoice.createdBy ? `by ${invoice.createdBy} (Store Manager)` : `${invoice.store || 'Store'} store`, '#2a7d4f'],
+                [submittedOn, 'Invoice submitted', invoice.createdBy ? `by ${invoice.createdBy} (${roleName(invoice.createdByRole, 'Store Manager')})` : `${invoice.store || 'Store'} store`, '#2a7d4f'],
                 // An Owner or Admin may send an order to production without the
                 // payment asked for; the record says who did, when, and why.
                 ...(productionApprovalException(invoice.orderSheet) ? [[

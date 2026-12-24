@@ -1093,10 +1093,11 @@ export const paymentsRecordedIn = (invoices = [], window = null) => invoices.red
   const entries = history.length
     ? history
       .filter((entry) => (entry?.reviewStatus ? entry.reviewStatus === 'Approved' : invoiceApproved))
-      .map((entry) => ({ amount: toNumber(entry.amount), at: entry.recordedAt }))
+      .map((entry) => ({ amount: toNumber(entry.amount), at: entry.recordedAt, correction: Boolean(entry.correction) }))
     : (invoiceApproved ? [{ amount: toNumber(invoice.paid), at: invoice.createdAt }] : []);
   return sum + entries.reduce((inner, entry) => {
-    if (!(entry.amount > 0)) return inner;
+    // A correction may take money off, so it is counted whichever way it goes.
+    if (!(entry.amount > 0) && !(entry.correction && entry.amount < 0)) return inner;
     if (!window) return inner + entry.amount;
     const at = new Date(entry.at);
     return !Number.isNaN(at.valueOf()) && at >= window.start && at <= window.end ? inner + entry.amount : inner;
@@ -1201,3 +1202,8 @@ export const invoiceReviewLabel = (invoice) => {
   const shown = invoiceDisplayApproval(invoice);
   return shown === 'Pending Accounts' ? 'Awaiting Review' : shown;
 };
+
+// The name of a staff role as people say it, for showing who did something. Unknown or
+// missing falls back to the word given, so nothing is invented.
+const ROLE_NAMES = { owner: 'Owner', admin: 'Admin', store_manager: 'Store Manager', accounts: 'Accountant', production_manager: 'Production Manager', inventory_manager: 'Inventory Manager', tailor: 'Tailor' };
+export const roleName = (role, fallback = '') => ROLE_NAMES[role] || fallback;

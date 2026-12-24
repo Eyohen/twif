@@ -125,3 +125,13 @@ Feature: A manual discount waits for an Owner or Admin to approve it
       | role  | name  |
       | Owner         | Jenni |
       | Administrator | Jim   |
+
+  Scenario Outline: The PENDING APPROVAL watermark is fully inside the page at <width> pixels wide
+    When the Store Manager raises an invoice with a discount
+    Then the watermark drawn on a <width> pixel wide page should be fully visible
+
+    Examples:
+      | width |
+      | 760   |
+      | 520   |
+      | 390   |

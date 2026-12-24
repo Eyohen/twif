@@ -311,3 +311,12 @@ Then(/^I should see the discount is approved by (\w+) with no approve or reject 
   await expect(panel).toContainText(`Approved by ${name}`);
   await expect(panel.getByRole('button')).toHaveCount(0);
 });
+
+Then('the watermark drawn on a {int} pixel wide page should be fully visible', async function (width) {
+  const html = await documentFor(this);
+  await this.page.setViewportSize({ width, height: 800 });
+  await this.page.setContent(html);
+  const box = await this.page.locator('[data-watermark="pending-approval"] span').boundingBox();
+  expect(box.x, 'left edge').toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width, 'right edge').toBeLessThanOrEqual(width);
+});
